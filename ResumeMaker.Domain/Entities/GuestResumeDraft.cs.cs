@@ -11,6 +11,8 @@ namespace ResumeMaker.Domain.Entities
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public DateTime ExpiresAt { get; set; }
+        public DateTime? ClaimedAt { get; set; }
+        public Guid Version { get; set; }
 
         public ResumeTemplate Template { get; set; } = null!;
 

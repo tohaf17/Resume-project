@@ -28,6 +28,9 @@ namespace ResumeMaker.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("ContentJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -46,6 +49,10 @@ namespace ResumeMaker.Infrastructure.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
@@ -121,6 +128,34 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.HasIndex("CreatedAt");
 
                     b.ToTable("RegistrationPromptEvents", (string)null);
+                });
+
+            modelBuilder.Entity("ResumeMaker.Domain.Entities.Resume", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TemplateId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Resumes", (string)null);
                 });
 
             modelBuilder.Entity("ResumeMaker.Domain.Entities.ResumeTemplate", b =>
@@ -355,40 +390,6 @@ namespace ResumeMaker.Infrastructure.Migrations
 
             modelBuilder.Entity("ResumeMaker.Domain.Entities.GuestResumeDraft", b =>
                 {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("ContentJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("GuestSessionId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("TemplateId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("GuestSessionId");
-
-                    b.HasIndex("TemplateId");
-
-                    b.ToTable("GuestResumeDrafts", (string)null);
-                });
-
-            modelBuilder.Entity("ResumeMaker.Domain.Entities.GuestResumeDraft", b =>
-                {
                     b.HasOne("ResumeMaker.Domain.Entities.ResumeTemplate", "Template")
                         .WithMany()
                         .HasForeignKey("TemplateId")
@@ -407,6 +408,21 @@ namespace ResumeMaker.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ResumeMaker.Domain.Entities.Resume", b =>
+                {
+                    b.HasOne("ResumeMaker.Domain.Entities.ResumeTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ResumeMaker.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ResumeMaker.Domain.Entities.User", b =>

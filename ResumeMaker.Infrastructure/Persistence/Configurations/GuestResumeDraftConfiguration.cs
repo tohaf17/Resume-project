@@ -11,6 +11,7 @@ namespace ResumeMaker.Infrastructure.Persistence.Configurations
             builder.ToTable("GuestResumeDrafts");
 
             builder.HasKey(d => d.Id);
+            builder.Property(d => d.Version).IsConcurrencyToken();
 
             builder.Property(d => d.GuestSessionId)
                 .IsRequired();

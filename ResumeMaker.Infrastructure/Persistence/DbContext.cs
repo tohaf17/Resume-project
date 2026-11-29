@@ -20,6 +20,7 @@ namespace ResumeMaker.Infrastructure.Persistence
         //added by member 1
         public DbSet<StaticPage> StaticPages { get; set; }
         public DbSet<GuestResumeDraft> GuestResumeDrafts { get; set; }
+        public DbSet<Resume> Resumes { get; set; }
         public DbSet<ResumeTemplate> ResumeTemplates { get; set; }
         public DbSet<RegistrationPromptEvent> RegistrationPromptEvents { get; set; }
         //.

@@ -3,6 +3,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
 using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.Interfaces.Services;
 
@@ -10,9 +12,10 @@ namespace Resume_Maker.Controllers
 {
     [ApiController]
     [Route("api/guest/resumes")]
+    [AllowAnonymous]
     public class GuestResumesController : ControllerBase
     {
-        private const string GuestSessionCookieName = "GuestSessionId";
+        internal const string GuestSessionCookieName = "GuestSessionId";
         private readonly IGuestResumeService _guestResumeService;
 
         public GuestResumesController(IGuestResumeService guestResumeService)
@@ -73,11 +76,34 @@ namespace Resume_Maker.Controllers
                 {
                     GuestResumeErrorType.NotFound => NotFound(new { message = result.ErrorMessage }),
                     GuestResumeErrorType.Gone => StatusCode(StatusCodes.Status410Gone, new { message = result.ErrorMessage }),
+                    GuestResumeErrorType.Conflict => Conflict(new { message = result.ErrorMessage }),
                     _ => BadRequest(new { message = result.ErrorMessage })
                 };
             }
 
             return Ok(result.Data);
+        }
+
+        [HttpGet("{id:guid}/export/pdf")]
+        [EnableRateLimiting("guest-pdf")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> ExportPdf(Guid id, CancellationToken cancellationToken)
+        {
+            if (!Guid.TryParse(Request.Cookies[GuestSessionCookieName], out var sessionId) || sessionId == Guid.Empty)
+                return Unauthorized();
+
+            var result = await _guestResumeService.ExportPdfAsync(id, sessionId, cancellationToken);
+            if (result.IsSuccess)
+                return File(result.Data!, "application/pdf", "resume.pdf");
+
+            var status = result.ErrorType switch
+            {
+                GuestResumeErrorType.NotFound => StatusCodes.Status404NotFound,
+                GuestResumeErrorType.Gone => StatusCodes.Status410Gone,
+                GuestResumeErrorType.TooLarge => StatusCodes.Status413PayloadTooLarge,
+                _ => StatusCodes.Status500InternalServerError
+            };
+            return StatusCode(status, new { message = result.ErrorMessage });
         }
     }
 }

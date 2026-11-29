@@ -11,7 +11,11 @@ namespace ResumeMaker.Application.Interfaces.Services
         None,
         BadRequest,
         NotFound,
-        Gone
+        Gone,
+        Conflict,
+        Unauthorized,
+        TooLarge,
+        ExportFailed
     }
 
     public record ServiceResult<T>(T? Data, string? ErrorMessage, GuestResumeErrorType ErrorType = GuestResumeErrorType.None)
@@ -31,5 +35,10 @@ namespace ResumeMaker.Application.Interfaces.Services
             Guid guestSessionId,
             UpdateGuestResumeRequest request,
             CancellationToken cancellationToken = default);
+
+        Task<ServiceResult<byte[]>> ExportPdfAsync(Guid draftId, Guid guestSessionId, CancellationToken cancellationToken);
+
+        Task<ServiceResult<ClaimDraftResponse>> ClaimDraftAsync(
+            Guid draftId, Guid guestSessionId, Guid userId, CancellationToken cancellationToken);
     }
 }
