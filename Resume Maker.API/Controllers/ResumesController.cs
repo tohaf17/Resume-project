@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ResumeMaker.Application.DTOs.Request;
+using ResumeMaker.Application.DTOs.Response;
 using ResumeMaker.Application.Interfaces.Services;
 
 namespace Resume_Maker.Controllers;
@@ -9,8 +10,30 @@ namespace Resume_Maker.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/resumes")]
-public sealed class ResumesController(IGuestResumeService guestResumes) : ControllerBase
+public sealed class ResumesController(IGuestResumeService guestResumes, IResumeService resumeService) : ControllerBase
 {
+    [HttpPost]
+    [ProducesResponseType(typeof(CreateResumeResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Create(
+        [FromBody] CreateResumeRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var result = await resumeService.CreateAsync(userId, request, cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     [HttpPost("claim-draft")]
     public async Task<IActionResult> ClaimDraft(ClaimDraftRequest request, CancellationToken cancellationToken)
     {
