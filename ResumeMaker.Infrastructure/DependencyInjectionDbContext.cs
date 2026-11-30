@@ -28,8 +28,16 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<ITelegramAuthRepository, TelegramAuthRepository>();
             services.AddScoped<IAdminAuthService, AdminAuthService>();
             services.AddScoped<ITelegramAuthService, TelegramAuthService>();
+            services.AddScoped<ILandingService, LandingService>();
             services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
+            services.AddScoped<IGuestResumeService, GuestResumeService>();
+            services.AddSingleton<ResumePdfRenderer>();
             services.AddHostedService<TelegramBotWorker>();
+            //added by member 1
+            services.AddScoped<IStaticPageService, StaticPageService>();
+            services.AddScoped<ITemplateService, TemplateService>();
+            services.AddScoped<IRegistrationPromptAnalyticsService, RegistrationPromptAnalyticsService>();
+            //.
             return services;
         }
     }

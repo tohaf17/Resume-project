@@ -12,6 +12,8 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
+builder.Services.AddOutputCache(options => options.AddPolicy("public-content", policy =>
+    policy.Expire(TimeSpan.FromMinutes(5)).Tag("public-content")));
 //конфігурація підключення до бази даних
 builder.Services.AddInfrastructure(builder.Configuration);
 
@@ -43,10 +45,31 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
+
+//added by member 1
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("PublicApiPolicy", policy =>
+    {
+        policy.AllowAnyOrigin()
+              .AllowAnyHeader()
+              .AllowAnyMethod();
+    });
+});
+
 //конфігурація Rate Limiter
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("guest-pdf", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 
     // Політика "ip-limit": максимум 5 запитів за 1 хвилину з однієї IP-адреси
     options.AddPolicy("ip-limit", httpContext =>
@@ -98,9 +121,11 @@ using (var scope = app.Services.CreateScope())
 // Configure the HTTP request pipeline.
 
 app.UseHttpsRedirection();
+app.UseCors("PublicApiPolicy");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseOutputCache();
 
 app.MapControllers();
 
