@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 using ResumeMaker.Application.DTOs.Responses;
 using ResumeMaker.Application.Interfaces.Services;
 
@@ -18,6 +19,8 @@ public sealed class LandingController : ControllerBase
     }
 
     [HttpGet]
+    [ResponseCache(Duration = 300)]
+    [OutputCache(PolicyName = "public-content")]
     public async Task<ActionResult<LandingPageResponse>> GetAsync(
         CancellationToken cancellationToken = default)
     {

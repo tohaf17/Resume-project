@@ -56,6 +56,7 @@ public sealed class ResumeTemplateConfiguration : IEntityTypeConfiguration<Resum
                 StructureSchemaJson = "{\"columns\":1,\"theme\":\"light\"}",
                 IsPremium = false,
                 IsActive = true,
+                IsPublished = true,
                 CreatedAt = seedDate
             },
             new ResumeTemplate
@@ -69,6 +70,7 @@ public sealed class ResumeTemplateConfiguration : IEntityTypeConfiguration<Resum
                 StructureSchemaJson = "{\"columns\":2,\"theme\":\"accent-blue\"}",
                 IsPremium = true,
                 IsActive = true,
+                IsPublished = true,
                 CreatedAt = seedDate
             }
         );

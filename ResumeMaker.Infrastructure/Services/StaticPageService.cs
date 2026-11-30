@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Net;
 using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Application.DTOs.Responses;
 using ResumeMaker.Application.Interfaces.Services;
@@ -41,7 +42,7 @@ public sealed class StaticPageService : IStaticPageService
 
         var normalizedSlug = slug.Trim().ToLowerInvariant();
 
-        return await _dbContext.StaticPages
+        var page = await _dbContext.StaticPages
             .AsNoTracking()
             .Where(p => p.IsPublished && p.Slug == normalizedSlug)
             .Select(p => new StaticPageDetailsResponse(
@@ -50,5 +51,7 @@ public sealed class StaticPageService : IStaticPageService
                 p.Content,
                 p.UpdatedAt))
             .FirstOrDefaultAsync(cancellationToken);
+
+        return page is null ? null : page with { Content = WebUtility.HtmlEncode(page.Content) };
     }
 }

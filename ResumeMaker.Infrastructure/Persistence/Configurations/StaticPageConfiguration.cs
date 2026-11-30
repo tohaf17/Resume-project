@@ -59,6 +59,24 @@ public sealed class StaticPageConfiguration : IEntityTypeConfiguration<StaticPag
                 Content = "Використовуючи платформу Resume Maker, ви погоджуєтесь із правилами надання сервісу.", // text was writen by AI
                 IsPublished = true,
                 UpdatedAt = seedDate
+            },
+            new StaticPage
+            {
+                Id = Guid.Parse("44444444-4444-4444-4444-444444444444"),
+                Slug = "pricing",
+                Title = "Тарифи",
+                Content = "Безкоштовні шаблони доступні гостям. Преміум-шаблони позначено в галереї.",
+                IsPublished = true,
+                UpdatedAt = seedDate
+            },
+            new StaticPage
+            {
+                Id = Guid.Parse("55555555-5555-5555-5555-555555555555"),
+                Slug = "faq",
+                Title = "Поширені запитання",
+                Content = "Почати резюме можна без акаунта. Оберіть безкоштовний шаблон, збережіть чернетку та завантажте PDF. Після входу можна перенести чернетку в акаунт.",
+                IsPublished = true,
+                UpdatedAt = seedDate
             }
         );
     }

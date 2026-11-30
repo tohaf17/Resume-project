@@ -9,16 +9,26 @@ namespace ResumeMaker.Application.DTOs.Request
         public GuestResumeContentDto Content { get; set; } = null!;
     }
 
-    public class GuestResumeContentDto
+    public class GuestResumeContentDto : IValidatableObject
     {
         [Required(ErrorMessage = "Персональні дані є обов'язковими.")]
         public GuestPersonalInfoDto PersonalInfo { get; set; } = null!;
 
         [MaxLength(20, ErrorMessage = "Максимальна кількість записів про досвід — 20.")]
+        [Required]
         public List<GuestExperienceItemDto> Experience { get; set; } = new();
 
         [MaxLength(15, ErrorMessage = "Максимальна кількість записів про освіту — 15.")]
+        [Required]
         public List<GuestEducationItemDto> Education { get; set; } = new();
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (Experience?.Exists(item => item is null) == true)
+                yield return new ValidationResult("Запис про досвід не може бути порожнім.", new[] { nameof(Experience) });
+            if (Education?.Exists(item => item is null) == true)
+                yield return new ValidationResult("Запис про освіту не може бути порожнім.", new[] { nameof(Education) });
+        }
     }
 
     public class GuestPersonalInfoDto

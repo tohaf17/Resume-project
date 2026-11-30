@@ -25,7 +25,7 @@ public sealed class TemplateService : ITemplateService
     {
         var query = _dbContext.ResumeTemplates
             .AsNoTracking()
-            .Where(t => t.IsActive);
+            .Where(t => t.IsActive && t.IsPublished);
 
         if (!string.IsNullOrWhiteSpace(category))
         {
@@ -57,7 +57,7 @@ public sealed class TemplateService : ITemplateService
     {
         return await _dbContext.ResumeTemplates
             .AsNoTracking()
-            .Where(t => t.IsActive && t.Id == id)
+            .Where(t => t.IsActive && t.IsPublished && t.Id == id)
             .Select(t => new TemplateDetailsResponse(
                 t.Id,
                 t.Name,

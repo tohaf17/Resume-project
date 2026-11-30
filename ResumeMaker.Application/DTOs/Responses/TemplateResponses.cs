@@ -11,7 +11,10 @@ public sealed record TemplateSummaryResponse(
     string Slug,
     string Category,
     string PreviewImageUrl,
-    bool IsPremium);
+    bool IsPremium)
+{
+    public string PreviewUrl => PreviewImageUrl;
+}
 
 public sealed record TemplateDetailsResponse(
     Guid Id,

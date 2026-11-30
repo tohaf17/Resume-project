@@ -1,6 +1,7 @@
 ﻿//added
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 using ResumeMaker.Application.DTOs.Responses;
 using ResumeMaker.Application.Interfaces.Services;
 
@@ -9,6 +10,7 @@ namespace Resume_Maker.Controllers;
 [ApiController]
 [Route("api/templates")]
 [AllowAnonymous]
+[OutputCache(PolicyName = "public-content")]
 public sealed class TemplatesController : ControllerBase
 {
     private readonly ITemplateService _templateService;
@@ -19,6 +21,7 @@ public sealed class TemplatesController : ControllerBase
     }
 
     [HttpGet]
+    [ResponseCache(Duration = 300)]
     public async Task<ActionResult<IReadOnlyList<TemplateSummaryResponse>>> GetGalleryAsync(
         [FromQuery] string? category = null,
         [FromQuery] bool? isPremium = null,
@@ -29,6 +32,7 @@ public sealed class TemplatesController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [ResponseCache(Duration = 300)]
     public async Task<ActionResult<TemplateDetailsResponse>> GetByIdAsync(
         Guid id,
         CancellationToken cancellationToken = default)

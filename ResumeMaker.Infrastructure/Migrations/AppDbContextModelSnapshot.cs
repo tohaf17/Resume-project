@@ -183,6 +183,9 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.Property<bool>("IsPremium")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsPublished")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -218,6 +221,7 @@ namespace ResumeMaker.Infrastructure.Migrations
                             Description = "Чистий одноколонковий шаблон, що ідеально проходить ATS-системи.",
                             IsActive = true,
                             IsPremium = false,
+                            IsPublished = true,
                             Name = "Мінімалістичний класичний",
                             PreviewImageUrl = "/images/templates/minimalist-classic.png",
                             Slug = "minimalist-classic",
@@ -231,6 +235,7 @@ namespace ResumeMaker.Infrastructure.Migrations
                             Description = "Акцентний шаблон із бічною панеллю для навичок та контактів.",
                             IsActive = true,
                             IsPremium = true,
+                            IsPublished = true,
                             Name = "Сучасний двоколонковий",
                             PreviewImageUrl = "/images/templates/modern-two-column.png",
                             Slug = "modern-two-column",
@@ -297,6 +302,24 @@ namespace ResumeMaker.Infrastructure.Migrations
                             IsPublished = true,
                             Slug = "terms-of-service",
                             Title = "Умови використання",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("44444444-4444-4444-4444-444444444444"),
+                            Content = "Безкоштовні шаблони доступні гостям. Преміум-шаблони позначено в галереї.",
+                            IsPublished = true,
+                            Slug = "pricing",
+                            Title = "Тарифи",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = new Guid("55555555-5555-5555-5555-555555555555"),
+                            Content = "Почати резюме можна без акаунта. Оберіть безкоштовний шаблон, збережіть чернетку та завантажте PDF. Після входу можна перенести чернетку в акаунт.",
+                            IsPublished = true,
+                            Slug = "faq",
+                            Title = "Поширені запитання",
                             UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
                         });
                 });

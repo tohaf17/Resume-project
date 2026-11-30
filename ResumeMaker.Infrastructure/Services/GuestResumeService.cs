@@ -18,7 +18,7 @@ namespace ResumeMaker.Infrastructure.Services
         private readonly AppDbContext _dbContext;
         private readonly ResumePdfRenderer _pdfRenderer;
         private readonly ILogger<GuestResumeService> _logger;
-        private static readonly TimeSpan DraftLifetime = TimeSpan.FromDays(7);
+        private static readonly TimeSpan DraftLifetime = TimeSpan.FromHours(24);
         private const int MaxContentBytes = 64 * 1024; // Максимум 64 KB на JSON чернетки
         private const int MaxPdfBytes = 2 * 1024 * 1024;
 
@@ -41,7 +41,7 @@ namespace ResumeMaker.Infrastructure.Services
         {
             var template = await _dbContext.ResumeTemplates
                 .AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == request.TemplateId && t.IsActive, cancellationToken);
+                .FirstOrDefaultAsync(t => t.Id == request.TemplateId && t.IsActive && t.IsPublished, cancellationToken);
 
             if (template is null)
             {
@@ -126,7 +126,7 @@ namespace ResumeMaker.Infrastructure.Services
             {
                 return new ServiceResult<GuestResumeDraftResponse>(
                     null,
-                    "Термін дії гостьової чернетки закінчився. Редагування недоступне.",
+                    "Чернетка більше недоступна для редагування.",
                     GuestResumeErrorType.Gone);
             }
 

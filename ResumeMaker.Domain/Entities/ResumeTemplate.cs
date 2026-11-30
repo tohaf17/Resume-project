@@ -16,5 +16,6 @@ public class ResumeTemplate
     public string StructureSchemaJson { get; set; } = "{}";
     public bool IsPremium { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool IsPublished { get; set; }
     public DateTime CreatedAt { get; set; }
 }

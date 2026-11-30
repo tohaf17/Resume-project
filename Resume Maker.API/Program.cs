@@ -12,6 +12,8 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
+builder.Services.AddOutputCache(options => options.AddPolicy("public-content", policy =>
+    policy.Expire(TimeSpan.FromMinutes(5)).Tag("public-content")));
 //конфігурація підключення до бази даних
 builder.Services.AddInfrastructure(builder.Configuration);
 
@@ -123,6 +125,7 @@ app.UseCors("PublicApiPolicy");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseOutputCache();
 
 app.MapControllers();
 
