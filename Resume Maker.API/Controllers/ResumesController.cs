@@ -13,6 +13,38 @@ namespace Resume_Maker.Controllers;
 [Route("api/resumes")]
 public sealed class ResumesController(IGuestResumeService guestResumes, IResumeService resumeService) : ControllerBase
 {
+    [HttpPatch("{id:guid}/autosave")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Autosave(
+        Guid id,
+        [FromBody] AutosaveResumeRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var updated = await resumeService.AutosaveAsync(userId, id, request, cancellationToken);
+            if (!updated)
+                return NotFound(new { message = "Резюме не знайдено." });
+
+            return NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(ResumeDetailsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

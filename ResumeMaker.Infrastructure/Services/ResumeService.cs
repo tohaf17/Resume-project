@@ -5,6 +5,7 @@ using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Persistence;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ResumeMaker.Infrastructure.Services;
 
@@ -218,6 +219,61 @@ public sealed class ResumeService(AppDbContext dbContext) : IResumeService
             UpdatedAt = resume.UpdatedAt,
             SavedVersionNumber = savedVersionNumber
         };
+    }
+
+    public async Task<bool> AutosaveAsync(
+        Guid userId,
+        Guid resumeId,
+        AutosaveResumeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || request.Content.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException("Поле content має бути валідним JSON-об'єктом.");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return false;
+        }
+
+        resume.ContentJson = MergeContentJson(resume.ContentJson, request.Content);
+        resume.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private static string MergeContentJson(string? existingJson, JsonElement patchContent)
+    {
+        var baseRaw = string.IsNullOrWhiteSpace(existingJson) ? "{}" : existingJson;
+        var rootNode = JsonNode.Parse(baseRaw) as JsonObject ?? new JsonObject();
+        var patchNode = JsonNode.Parse(patchContent.GetRawText()) as JsonObject;
+
+        if (patchNode is not null)
+        {
+            MergeJsonObjects(rootNode, patchNode);
+        }
+
+        return rootNode.ToJsonString();
+    }
+
+    private static void MergeJsonObjects(JsonObject target, JsonObject patch)
+    {
+        foreach (var (key, patchValue) in patch)
+        {
+            if (patchValue is JsonObject patchObj && target[key] is JsonObject targetObj)
+            {
+                MergeJsonObjects(targetObj, patchObj);
+            }
+            else
+            {
+                target[key] = patchValue?.DeepClone();
+            }
+        }
     }
 
     private static JsonElement ParseJsonOrEmpty(string? json)
