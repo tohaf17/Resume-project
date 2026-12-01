@@ -9,4 +9,8 @@ public interface IResumeService
         Guid userId,
         CreateResumeRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ResumeListItemResponse>> GetUserResumesAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
 }

@@ -1,14 +1,16 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using ResumeMaker.Domain.Entities;
 using ResumeMaker.Application.Interfaces.Services;
-using ResumeMaker.Domain.Enums;
 using ResumeMaker.Application.Options;
+using ResumeMaker.Domain.Entities;
+using ResumeMaker.Domain.Enums;
 using ResumeMaker.Infrastructure;
 using ResumeMaker.Infrastructure.Persistence;
+using ResumeMaker.Infrastructure.Services;
 using System.Text;
 using System.Threading.RateLimiting;
-using Microsoft.EntityFrameworkCore;
+using ResumeMaker.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
@@ -16,7 +18,7 @@ builder.Services.AddOutputCache(options => options.AddPolicy("public-content", p
     policy.Expire(TimeSpan.FromMinutes(5)).Tag("public-content")));
 //конфігурація підключення до бази даних
 builder.Services.AddInfrastructure(builder.Configuration);
-
+builder.Services.AddScoped<IResumeService, ResumeService>();
 //
 builder.Services.Configure<JwtOptions>(
     builder.Configuration.GetSection(JwtOptions.SectionName));

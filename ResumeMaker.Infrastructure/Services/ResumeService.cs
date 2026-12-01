@@ -65,4 +65,21 @@ public sealed class ResumeService(AppDbContext dbContext) : IResumeService
             CreatedAt = resume.CreatedAt
         };
     }
+    public async Task<IReadOnlyList<ResumeListItemResponse>> GetUserResumesAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return await dbContext.Resumes
+            .AsNoTracking()
+            .Where(r => r.UserId == userId)
+            .OrderByDescending(r => r.UpdatedAt)
+            .Select(r => new ResumeListItemResponse
+            {
+                Id = r.Id,
+                Title = r.Title,
+                Status = r.Status,
+                UpdatedAt = r.UpdatedAt
+            })
+            .ToListAsync(cancellationToken);
+    }
 }
