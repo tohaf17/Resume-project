@@ -14,22 +14,33 @@ namespace ResumeMaker.Infrastructure.Services;
 
 public class TelegramBotWorker : BackgroundService
 {
-    private readonly ITelegramBotClient _botClient;
+    private ITelegramBotClient? _botClient;
+    private readonly TelegramBotOptions _botOptions;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<TelegramBotWorker> _logger;
+    private readonly ITelegramMessageSender? _messageSender;
 
     public TelegramBotWorker(
         IOptions<TelegramBotOptions> options,
         IServiceScopeFactory scopeFactory,
-        ILogger<TelegramBotWorker> logger)
+        ILogger<TelegramBotWorker> logger,
+        ITelegramMessageSender? messageSender = null)
     {
-        _botClient = new TelegramBotClient(options.Value.Token);
+        _botOptions = options.Value;
+        if (!string.IsNullOrWhiteSpace(_botOptions.Token))
+        {
+            _botClient = new TelegramBotClient(_botOptions.Token);
+        }
+
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _messageSender = messageSender;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        _botClient ??= new TelegramBotClient(_botOptions.Token);
+
         var receiverOptions = new ReceiverOptions
         {
             AllowedUpdates = [UpdateType.Message]
@@ -51,14 +62,45 @@ public class TelegramBotWorker : BackgroundService
         if (update.Message?.Text is not { } text)
             return;
 
-        var chatId = update.Message.Chat.Id;
-        var telegramUsername = update.Message.From?.Username;
+        await HandleMessageCoreAsync(
+            update.Message.Chat.Id,
+            text,
+            update.Message.From?.Username,
+            (targetChatId, messageText, token) =>
+                _messageSender is not null
+                    ? _messageSender.SendMessageAsync(targetChatId, messageText, token)
+                    : client.SendMessage(targetChatId, messageText, cancellationToken: token),
+            ct);
+    }
+
+    public Task HandleMessageAsync(long chatId, string? text, string? telegramUsername, CancellationToken ct = default)
+    {
+        if (_messageSender is null)
+            throw new InvalidOperationException("ITelegramMessageSender is not configured.");
+
+        return HandleMessageCoreAsync(
+            chatId,
+            text,
+            telegramUsername,
+            _messageSender.SendMessageAsync,
+            ct);
+    }
+
+    private async Task HandleMessageCoreAsync(
+        long chatId,
+        string? text,
+        string? telegramUsername,
+        Func<long, string, CancellationToken, Task> sendAsync,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
 
         if (!text.StartsWith("/start ", StringComparison.OrdinalIgnoreCase))
         {
             if (text.Equals("/start", StringComparison.OrdinalIgnoreCase))
             {
-                await client.SendMessage(chatId, "Для входу перейдіть за посиланням із сайту Resume Maker.", cancellationToken: ct);
+                await sendAsync(chatId, "Для входу перейдіть за посиланням із сайту Resume Maker.", ct);
             }
             return;
         }
@@ -66,7 +108,7 @@ public class TelegramBotWorker : BackgroundService
         var payload = text["/start ".Length..].Trim();
         if (!Guid.TryParse(payload, out var requestId))
         {
-            await client.SendMessage(chatId, "Заявка недійсна або прострочена. Спробуйте знову на сайті.", cancellationToken: ct);
+            await sendAsync(chatId, "Заявка недійсна або прострочена. Спробуйте знову на сайті.", ct);
             return;
         }
 
@@ -77,17 +119,17 @@ public class TelegramBotWorker : BackgroundService
 
         if (otpCode is null)
         {
-            await client.SendMessage(
+            await sendAsync(
                 chatId,
                 "Заявка недійсна або прострочена. Спробуйте знову на сайті.",
-                cancellationToken: ct);
+                ct);
             return;
         }
 
-        await client.SendMessage(
+        await sendAsync(
             chatId,
             $"Ваш код підтвердження: {otpCode}. Введіть його на сайті протягом 5 хвилин.",
-            cancellationToken: ct);
+            ct);
     }
 
     private Task HandleErrorAsync(ITelegramBotClient client, Exception exception, CancellationToken ct)

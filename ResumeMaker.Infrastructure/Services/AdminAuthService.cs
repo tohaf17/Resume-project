@@ -16,15 +16,18 @@ namespace ResumeMaker.Infrastructure.Services
         private readonly IUserRepository _repository;
         private readonly IPasswordHasher _passwordHasher;
         private readonly IJwtTokenGenerator _jwtGenerator;
+        private readonly TimeProvider _timeProvider;
 
         public AdminAuthService(
             IUserRepository repository,
             IPasswordHasher passwordHasher,
-            IJwtTokenGenerator jwtGenerator)
+            IJwtTokenGenerator jwtGenerator,
+            TimeProvider? timeProvider = null)
         {
             _repository = repository;
             _passwordHasher = passwordHasher;
             _jwtGenerator = jwtGenerator;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         public async Task<(AdminLoginResponse? Response, string? Error)> LoginAsync(
@@ -46,6 +49,7 @@ namespace ResumeMaker.Infrastructure.Services
             if (user.Role != UserRole.Admin)
                 return (null, "Доступ заборонено. Недостатньо прав.");
 
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
             var accessToken = _jwtGenerator.GenerateAccessToken(user);
             var (rawRefreshToken, refreshTokenHash, refreshExpiresAt) = _jwtGenerator.GenerateRefreshToken();
 
@@ -55,7 +59,7 @@ namespace ResumeMaker.Infrastructure.Services
                 UserId = user.Id,
                 TokenHash = refreshTokenHash,
                 ExpiresAt = refreshExpiresAt,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = utcNow
             };
 
             await _repository.AddRefreshTokenAsync(refreshTokenEntity, token);

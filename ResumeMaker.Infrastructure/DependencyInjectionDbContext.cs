@@ -23,7 +23,9 @@ namespace ResumeMaker.Infrastructure
             services.AddDbContext<AppDbContext>(options =>
                 options.UseSqlServer(connectionString));
 
+            services.AddSingleton(TimeProvider.System);
             services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+            services.AddSingleton<ITelegramMessageSender, TelegramMessageSender>();
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<ITelegramAuthRepository, TelegramAuthRepository>();
             services.AddScoped<IAdminAuthService, AdminAuthService>();

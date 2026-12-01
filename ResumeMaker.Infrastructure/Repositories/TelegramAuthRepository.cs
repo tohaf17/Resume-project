@@ -28,5 +28,31 @@ namespace ResumeMaker.Infrastructure.Repositories
         {
             return await _context.TelegramAuthRequests.FindAsync([id], token);
         }
+        public void Update(TelegramAuthRequest request)
+        {
+            _context.TelegramAuthRequests.Update(request);
+        }
+
+        public void Delete(TelegramAuthRequest request)
+        {
+            _context.TelegramAuthRequests.Remove(request);
+        }
+
+        public async Task<IReadOnlyList<TelegramAuthRequest>> GetByPeriodAsync(
+            DateTime from,
+            DateTime to,
+            bool descending = false,
+            CancellationToken token = default)
+        {
+            var query = _context.TelegramAuthRequests
+                .AsNoTracking()
+                .Where(r => r.CreatedAt >= from && r.CreatedAt <= to);
+
+            query = descending
+                ? query.OrderByDescending(r => r.CreatedAt)
+                : query.OrderBy(r => r.CreatedAt);
+
+            return await query.ToListAsync(token);
+        }
     }
 }
