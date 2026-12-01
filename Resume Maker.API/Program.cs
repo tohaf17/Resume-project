@@ -10,7 +10,6 @@ using ResumeMaker.Infrastructure.Persistence;
 using ResumeMaker.Infrastructure.Services;
 using System.Text;
 using System.Threading.RateLimiting;
-using ResumeMaker.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();

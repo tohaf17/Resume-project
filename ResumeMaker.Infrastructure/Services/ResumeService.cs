@@ -4,6 +4,7 @@ using ResumeMaker.Application.DTOs.Response;
 using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Persistence;
+using System.Text.Json;
 
 namespace ResumeMaker.Infrastructure.Services;
 
@@ -81,5 +82,47 @@ public sealed class ResumeService(AppDbContext dbContext) : IResumeService
                 UpdatedAt = r.UpdatedAt
             })
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ResumeDetailsResponse?> GetByIdAsync(
+        Guid userId,
+        Guid resumeId,
+        CancellationToken cancellationToken = default)
+    {
+        var resume = await dbContext.Resumes
+            .AsNoTracking()
+            .Where(r => r.Id == resumeId && r.UserId == userId)
+            .Select(r => new
+            {
+                r.Id,
+                r.Title,
+                r.TemplateId,
+                r.Status,
+                r.ContentJson,
+                r.UpdatedAt
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (resume is null)
+        {
+            return null;
+        }
+
+        return new ResumeDetailsResponse
+        {
+            Id = resume.Id,
+            Title = resume.Title,
+            TemplateId = resume.TemplateId,
+            Status = resume.Status,
+            Content = ParseJsonOrEmpty(resume.ContentJson),
+            UpdatedAt = resume.UpdatedAt
+        };
+    }
+
+    private static JsonElement ParseJsonOrEmpty(string? json)
+    {
+        var raw = string.IsNullOrWhiteSpace(json) ? "{}" : json;
+        using var doc = JsonDocument.Parse(raw);
+        return doc.RootElement.Clone();
     }
 }
