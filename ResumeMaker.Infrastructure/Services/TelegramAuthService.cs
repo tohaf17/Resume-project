@@ -21,18 +21,32 @@ namespace ResumeMaker.Infrastructure.Services
         private readonly IUserRepository _userRepository;
         private readonly TelegramBotOptions _botOptions;
         private readonly IJwtTokenGenerator _jwtGenerator;
-        public TelegramAuthService(ITelegramAuthRepository telegramAuthRepository, IUserRepository userRepository, IOptions<TelegramBotOptions> botOptions, IJwtTokenGenerator jwtGenerator)
+        private readonly TimeProvider _timeProvider;
+
+        public TelegramAuthService(
+            ITelegramAuthRepository telegramAuthRepository,
+            IUserRepository userRepository,
+            IOptions<TelegramBotOptions> botOptions,
+            IJwtTokenGenerator jwtGenerator,
+            TimeProvider? timeProvider = null)
         {
             _telegramRepository = telegramAuthRepository;
             _userRepository = userRepository;
             _botOptions = botOptions.Value;
             _jwtGenerator = jwtGenerator;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
         public async Task<TelegramAuthResponse> InitAsync(CancellationToken token = default!)
         {
-            var request = new TelegramAuthRequest();
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            var request = new TelegramAuthRequest
+            {
+                Id = Guid.NewGuid(),
+                Status = StatusRequest.Pending,
+                CreatedAt = utcNow,
+                ExpiresAt = utcNow.AddMinutes(5)
+            };
 
-            request.Status = StatusRequest.Pending;
             await _telegramRepository.AddAsync(request, token);
             await _telegramRepository.SaveChangesAsync(token);
 
@@ -46,10 +60,11 @@ namespace ResumeMaker.Infrastructure.Services
         public async Task<string?> IssueCodeAsync(Guid requestId, string? telegramUsername, long chatId, CancellationToken token = default)
         {
             var authRequest = await _telegramRepository.GetByIdAsync(requestId, token);
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
 
             if (authRequest is null ||
                 authRequest.Status != StatusRequest.Pending ||
-                authRequest.ExpiresAt <= DateTime.UtcNow)
+                authRequest.ExpiresAt <= utcNow)
             {
                 return null;
             }
@@ -76,7 +91,8 @@ namespace ResumeMaker.Infrastructure.Services
             {
                 return null;
             }
-            if (authRequest.ExpiresAt <= DateTime.UtcNow &&
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            if (authRequest.ExpiresAt <= utcNow &&
                 authRequest.Status is StatusRequest.Pending or StatusRequest.CodeIssued)
             {
                 authRequest.Status = StatusRequest.Expired;
@@ -98,7 +114,8 @@ namespace ResumeMaker.Infrastructure.Services
             if (authRequest.Status != StatusRequest.CodeIssued)
                 return (null, "Заявка має недійсний статус для підтвердження.");
 
-            if (authRequest.ExpiresAt <= DateTime.UtcNow)
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            if (authRequest.ExpiresAt <= utcNow)
             {
                 authRequest.Status = StatusRequest.Expired;
                 await _telegramRepository.SaveChangesAsync(token);
@@ -145,7 +162,7 @@ namespace ResumeMaker.Infrastructure.Services
                     TelegramUserId = telegramUserId,
                     TelegramUsername = authRequest.TelegramUsername,
                     Role = UserRole.User,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = utcNow
                 };
                 await _userRepository.AddUserAsync(user, token);
             }
@@ -164,7 +181,7 @@ namespace ResumeMaker.Infrastructure.Services
                 UserId = user.Id,
                 TokenHash = refreshTokenHash,
                 ExpiresAt = refreshExpiresAt,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = utcNow
             };
 
             await _userRepository.AddRefreshTokenAsync(refreshTokenEntity, token);
@@ -189,9 +206,10 @@ namespace ResumeMaker.Infrastructure.Services
             var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.RefreshToken.Trim())));
 
             var existingToken = await _userRepository.GetRefreshTokenByHashAsync(tokenHash, token);
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
 
             if (existingToken is null ||
-                existingToken.ExpiresAt <= DateTime.UtcNow ||
+                existingToken.ExpiresAt <= utcNow ||
                 existingToken.RevokedAt is not null)
             {
                 return (null, "Недійсний або прострочений refresh token.");
@@ -200,7 +218,7 @@ namespace ResumeMaker.Infrastructure.Services
             if (existingToken.User is null)
                 return (null, "Користувача для refresh token не знайдено.");
 
-            if (!await _userRepository.TryRevokeRefreshTokenAsync(tokenHash, DateTime.UtcNow, token))
+            if (!await _userRepository.TryRevokeRefreshTokenAsync(tokenHash, utcNow, token))
                 return (null, "Недійсний або вже відкликаний refresh token.");
 
             var newAccessToken = _jwtGenerator.GenerateAccessToken(existingToken.User);
@@ -212,7 +230,7 @@ namespace ResumeMaker.Infrastructure.Services
                 UserId = existingToken.UserId,
                 TokenHash = newRefreshTokenHash,
                 ExpiresAt = newRefreshExpiresAt,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = utcNow
             };
 
             await _userRepository.AddRefreshTokenAsync(newRefreshTokenEntity, token);
@@ -232,7 +250,8 @@ namespace ResumeMaker.Infrastructure.Services
             if (existingToken is null || existingToken.UserId != userId || existingToken.RevokedAt is not null)
                 return false;
 
-            return await _userRepository.TryRevokeRefreshTokenAsync(tokenHash, DateTime.UtcNow, token);
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            return await _userRepository.TryRevokeRefreshTokenAsync(tokenHash, utcNow, token);
         }
 
         private static string CreateOtpHash(string code, byte[] salt)
