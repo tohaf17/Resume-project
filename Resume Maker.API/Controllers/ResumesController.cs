@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.DTOs.Response;
 using ResumeMaker.Application.Interfaces.Services;
+using Microsoft.EntityFrameworkCore;
 
 namespace Resume_Maker.Controllers;
 
@@ -12,6 +13,38 @@ namespace Resume_Maker.Controllers;
 [Route("api/resumes")]
 public sealed class ResumesController(IGuestResumeService guestResumes, IResumeService resumeService) : ControllerBase
 {
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType(typeof(ResumeDetailsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Update(
+        Guid id,
+        [FromBody] UpdateResumeRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var result = await resumeService.UpdateAsync(userId, id, request, cancellationToken);
+            if (result is null)
+                return NotFound(new { message = "Резюме не знайдено." });
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(ResumeDetailsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

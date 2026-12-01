@@ -18,4 +18,10 @@ public interface IResumeService
         Guid userId,
         Guid resumeId,
         CancellationToken cancellationToken = default);
+
+    Task<ResumeDetailsResponse?> UpdateAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeRequest request,
+        CancellationToken cancellationToken = default);
 }

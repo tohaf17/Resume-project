@@ -119,6 +119,107 @@ public sealed class ResumeService(AppDbContext dbContext) : IResumeService
         };
     }
 
+    public async Task<ResumeDetailsResponse?> UpdateAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new ArgumentException("Назва резюме (title) не може бути порожньою.");
+        }
+
+        var trimmedTitle = request.Title.Trim();
+        if (trimmedTitle.Length > 200)
+        {
+            throw new ArgumentException("Назва резюме не може перевищувати 200 символів.");
+        }
+
+        if (request.TemplateId == Guid.Empty)
+        {
+            throw new ArgumentException("Некоректний ідентифікатор шаблону.");
+        }
+
+        if (request.Content.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException("Поле content має бути валідним JSON-об'єктом.");
+        }
+
+        var templateExists = await dbContext.ResumeTemplates
+            .AsNoTracking()
+            .AnyAsync(t => t.Id == request.TemplateId && t.IsActive, cancellationToken);
+
+        if (!templateExists)
+        {
+            throw new ArgumentException("Обраний шаблон не знайдено або він недоступний.");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return null;
+        }
+
+        if (request.ExpectedUpdatedAt.HasValue)
+        {
+            var expectedUtc = request.ExpectedUpdatedAt.Value.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(request.ExpectedUpdatedAt.Value, DateTimeKind.Utc)
+                : request.ExpectedUpdatedAt.Value.ToUniversalTime();
+
+            if (resume.UpdatedAt > expectedUtc.AddTicks(10))
+            {
+                throw new DbUpdateConcurrencyException(
+                    "Резюме вже було змінено новішим записом. Оновіть дані перед збереженням.");
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        var rawContent = request.Content.GetRawText();
+
+        resume.Title = trimmedTitle;
+        resume.TemplateId = request.TemplateId;
+        resume.ContentJson = rawContent;
+        resume.UpdatedAt = now;
+
+        int? savedVersionNumber = null;
+        if (request.SaveVersion)
+        {
+            var currentMaxVersion = await dbContext.ResumeVersions
+                .Where(v => v.ResumeId == resume.Id)
+                .Select(v => (int?)v.VersionNumber)
+                .MaxAsync(cancellationToken) ?? 0;
+
+            savedVersionNumber = currentMaxVersion + 1;
+
+            dbContext.ResumeVersions.Add(new ResumeVersion
+            {
+                Id = Guid.NewGuid(),
+                ResumeId = resume.Id,
+                VersionNumber = savedVersionNumber.Value,
+                TemplateId = resume.TemplateId,
+                Title = resume.Title,
+                ContentJson = resume.ContentJson,
+                CreatedAt = now
+            });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new ResumeDetailsResponse
+        {
+            Id = resume.Id,
+            Title = resume.Title,
+            TemplateId = resume.TemplateId,
+            Status = resume.Status,
+            Content = ParseJsonOrEmpty(resume.ContentJson),
+            UpdatedAt = resume.UpdatedAt,
+            SavedVersionNumber = savedVersionNumber
+        };
+    }
+
     private static JsonElement ParseJsonOrEmpty(string? json)
     {
         var raw = string.IsNullOrWhiteSpace(json) ? "{}" : json;
