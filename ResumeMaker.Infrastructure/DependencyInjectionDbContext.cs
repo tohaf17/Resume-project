@@ -37,6 +37,7 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IStaticPageService, StaticPageService>();
             services.AddScoped<ITemplateService, TemplateService>();
             services.AddScoped<IRegistrationPromptAnalyticsService, RegistrationPromptAnalyticsService>();
+            services.AddScoped<IPhotoCleanupService, PhotoCleanupService>();
             //.
             return services;
         }

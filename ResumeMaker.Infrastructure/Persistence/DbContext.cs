@@ -24,6 +24,7 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<ResumeVersion> ResumeVersions { get; set; }
         public DbSet<ResumeTemplate> ResumeTemplates { get; set; }
         public DbSet<RegistrationPromptEvent> RegistrationPromptEvents { get; set; }
+        public DbSet<PhotoCleanupOutboxItem> PhotoCleanupOutbox { get; set; }
         //.
 
 

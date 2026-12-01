@@ -13,6 +13,24 @@ namespace Resume_Maker.Controllers;
 [Route("api/resumes")]
 public sealed class ResumesController(IGuestResumeService guestResumes, IResumeService resumeService) : ControllerBase
 {
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        var deleted = await resumeService.DeleteAsync(userId, id, cancellationToken);
+        if (!deleted)
+            return NotFound(new { message = "Резюме не знайдено." });
+
+        return NoContent();
+    }
+
     [HttpPatch("{id:guid}/autosave")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

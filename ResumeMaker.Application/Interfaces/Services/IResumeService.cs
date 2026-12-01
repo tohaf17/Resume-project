@@ -30,4 +30,9 @@ public interface IResumeService
         Guid resumeId,
         AutosaveResumeRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteAsync(
+        Guid userId,
+        Guid resumeId,
+        CancellationToken cancellationToken = default);
 }

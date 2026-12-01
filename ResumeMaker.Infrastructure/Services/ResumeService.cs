@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 
 namespace ResumeMaker.Infrastructure.Services;
 
-public sealed class ResumeService(AppDbContext dbContext) : IResumeService
+public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService photoCleanupService) : IResumeService
 {
     public async Task<CreateResumeResponse> CreateAsync(
         Guid userId,
@@ -273,6 +273,125 @@ public sealed class ResumeService(AppDbContext dbContext) : IResumeService
             {
                 target[key] = patchValue?.DeepClone();
             }
+        }
+    }
+
+    public async Task<bool> DeleteAsync(
+        Guid userId,
+        Guid resumeId,
+        CancellationToken cancellationToken = default)
+    {
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return false;
+        }
+
+        var versions = await dbContext.ResumeVersions
+            .Where(v => v.ResumeId == resume.Id)
+            .ToListAsync(cancellationToken);
+
+        var photoKeys = new HashSet<string>(StringComparer.Ordinal);
+        CollectPhotoKeys(resume.ContentJson, photoKeys);
+        foreach (var version in versions)
+        {
+            CollectPhotoKeys(version.ContentJson, photoKeys);
+        }
+
+        await photoCleanupService.EnqueueForDeletionAsync(resume.Id, photoKeys, cancellationToken);
+
+        if (versions.Count > 0)
+        {
+            dbContext.ResumeVersions.RemoveRange(versions);
+        }
+
+        dbContext.Resumes.Remove(resume);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return true;
+    }
+
+    private static void CollectPhotoKeys(string? json, HashSet<string> keys)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            ExtractPhotoKeysFromElement(doc.RootElement, keys);
+        }
+        catch (JsonException)
+        {
+            // Ігноруємо невалідний JSON під час очищення
+        }
+    }
+
+    private static void ExtractPhotoKeysFromElement(JsonElement element, HashSet<string> keys)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    var name = property.Name;
+
+                    if (name.Equals("photoKey", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("avatarKey", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("imageKey", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("fileKey", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("storageKey", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (property.Value.ValueKind == JsonValueKind.String)
+                        {
+                            var val = property.Value.GetString();
+                            if (!string.IsNullOrWhiteSpace(val))
+                            {
+                                keys.Add(val.Trim());
+                            }
+                        }
+                    }
+                    else if (name.Equals("photo", StringComparison.OrdinalIgnoreCase) ||
+                             name.Equals("avatar", StringComparison.OrdinalIgnoreCase) ||
+                             name.Equals("image", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (property.Value.ValueKind == JsonValueKind.String)
+                        {
+                            var val = property.Value.GetString();
+                            if (!string.IsNullOrWhiteSpace(val) &&
+                                !val.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                            {
+                                keys.Add(val.Trim());
+                            }
+                        }
+                        else if (property.Value.ValueKind == JsonValueKind.Object)
+                        {
+                            if (property.Value.TryGetProperty("key", out var keyProp) &&
+                                keyProp.ValueKind == JsonValueKind.String)
+                            {
+                                var val = keyProp.GetString();
+                                if (!string.IsNullOrWhiteSpace(val))
+                                {
+                                    keys.Add(val.Trim());
+                                }
+                            }
+                        }
+                    }
+
+                    ExtractPhotoKeysFromElement(property.Value, keys);
+                }
+                break;
+
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    ExtractPhotoKeysFromElement(item, keys);
+                }
+                break;
         }
     }
 

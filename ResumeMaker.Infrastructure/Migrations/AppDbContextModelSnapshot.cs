@@ -63,6 +63,33 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.ToTable("GuestResumeDrafts", (string)null);
                 });
 
+            modelBuilder.Entity("ResumeMaker.Domain.Entities.PhotoCleanupOutboxItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PhotoKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ResumeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProcessedAt");
+
+                    b.ToTable("PhotoCleanupOutbox");
+                });
+
             modelBuilder.Entity("ResumeMaker.Domain.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
