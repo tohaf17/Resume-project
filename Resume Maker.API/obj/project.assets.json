@@ -3345,23 +3345,23 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\filip\\.nuget\\packages\\": {},
+    "C:\\Users\\marym\\.nuget\\packages\\": {},
     "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
   },
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\filip\\OneDrive\\Desktop\\4 курс\\ПППІ\\Resume Maker\\Resume Maker.API\\ResumeMaker.API.csproj",
+      "projectUniqueName": "C:\\Users\\marym\\source\\repos\\Resume-project_Labs\\Resume Maker.API\\ResumeMaker.API.csproj",
       "projectName": "ResumeMaker.API",
-      "projectPath": "C:\\Users\\filip\\OneDrive\\Desktop\\4 курс\\ПППІ\\Resume Maker\\Resume Maker.API\\ResumeMaker.API.csproj",
-      "packagesPath": "C:\\Users\\filip\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\filip\\OneDrive\\Desktop\\4 курс\\ПППІ\\Resume Maker\\Resume Maker.API\\obj\\",
+      "projectPath": "C:\\Users\\marym\\source\\repos\\Resume-project_Labs\\Resume Maker.API\\ResumeMaker.API.csproj",
+      "packagesPath": "C:\\Users\\marym\\.nuget\\packages\\",
+      "outputPath": "C:\\Users\\marym\\source\\repos\\Resume-project_Labs\\Resume Maker.API\\obj\\",
       "projectStyle": "PackageReference",
       "fallbackFolders": [
         "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
       ],
       "configFilePaths": [
-        "C:\\Users\\filip\\AppData\\Roaming\\NuGet\\NuGet.Config",
+        "C:\\Users\\marym\\AppData\\Roaming\\NuGet\\NuGet.Config",
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
       ],
@@ -3377,11 +3377,11 @@
           "framework": "net10.0",
           "targetAlias": "net10.0",
           "projectReferences": {
-            "C:\\Users\\filip\\OneDrive\\Desktop\\4 курс\\ПППІ\\Resume Maker\\ResumeMaker.Application\\ResumeMaker.Application.csproj": {
-              "projectPath": "C:\\Users\\filip\\OneDrive\\Desktop\\4 курс\\ПППІ\\Resume Maker\\ResumeMaker.Application\\ResumeMaker.Application.csproj"
+            "C:\\Users\\marym\\source\\repos\\Resume-project_Labs\\ResumeMaker.Application\\ResumeMaker.Application.csproj": {
+              "projectPath": "C:\\Users\\marym\\source\\repos\\Resume-project_Labs\\ResumeMaker.Application\\ResumeMaker.Application.csproj"
             },
-            "C:\\Users\\filip\\OneDrive\\Desktop\\4 курс\\ПППІ\\Resume Maker\\ResumeMaker.Infrastructure\\ResumeMaker.Infrastructure.csproj": {
-              "projectPath": "C:\\Users\\filip\\OneDrive\\Desktop\\4 курс\\ПППІ\\Resume Maker\\ResumeMaker.Infrastructure\\ResumeMaker.Infrastructure.csproj"
+            "C:\\Users\\marym\\source\\repos\\Resume-project_Labs\\ResumeMaker.Infrastructure\\ResumeMaker.Infrastructure.csproj": {
+              "projectPath": "C:\\Users\\marym\\source\\repos\\Resume-project_Labs\\ResumeMaker.Infrastructure\\ResumeMaker.Infrastructure.csproj"
             }
           }
         }
@@ -3396,7 +3396,7 @@
         "auditLevel": "low",
         "auditMode": "all"
       },
-      "SdkAnalysisLevel": "10.0.400"
+      "SdkAnalysisLevel": "11.0.100"
     },
     "frameworks": {
       "net10.0": {
@@ -3437,7 +3437,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.401/PortableRuntimeIdentifierGraph.json",
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
         "packagesToPrune": {
           "Microsoft.AspNetCore": "(,10.0.32767]",
           "Microsoft.AspNetCore.Antiforgery": "(,10.0.32767]",
