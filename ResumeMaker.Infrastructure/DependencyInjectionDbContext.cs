@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ResumeMaker.Application.Interfaces.Services;
@@ -25,6 +25,7 @@ namespace ResumeMaker.Infrastructure
 
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+            services.AddSingleton<IBlobStorageService, LocalPrivateBlobStorageService>();
             services.AddSingleton<ITelegramMessageSender, TelegramMessageSender>();
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<ITelegramAuthRepository, TelegramAuthRepository>();
@@ -39,6 +40,7 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IStaticPageService, StaticPageService>();
             services.AddScoped<ITemplateService, TemplateService>();
             services.AddScoped<IRegistrationPromptAnalyticsService, RegistrationPromptAnalyticsService>();
+            services.AddScoped<IPhotoCleanupService, PhotoCleanupService>();
             //.
             return services;
         }

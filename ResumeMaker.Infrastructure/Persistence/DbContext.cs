@@ -21,10 +21,13 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<StaticPage> StaticPages { get; set; }
         public DbSet<GuestResumeDraft> GuestResumeDrafts { get; set; }
         public DbSet<Resume> Resumes { get; set; }
+        public DbSet<ResumeVersion> ResumeVersions { get; set; }
         public DbSet<ResumeTemplate> ResumeTemplates { get; set; }
         public DbSet<RegistrationPromptEvent> RegistrationPromptEvents { get; set; }
+        public DbSet<PhotoCleanupOutboxItem> PhotoCleanupOutbox { get; set; }
         //.
 
+        public DbSet<ResumePhoto> ResumePhotos { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -32,6 +35,9 @@ namespace ResumeMaker.Infrastructure.Persistence
 
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(UserConfiguration).Assembly);
 
+            modelBuilder.Entity<Resume>()
+                .Property(r => r.UpdatedAt)
+                .IsConcurrencyToken();
         }
     }
 }
