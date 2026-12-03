@@ -13,10 +13,12 @@ namespace ResumeMaker.Infrastructure.Services;
 public class JwtTokenGenerator : IJwtTokenGenerator
 {
     private readonly JwtOptions _jwtOptions;
+    private readonly TimeProvider _timeProvider;
 
-    public JwtTokenGenerator(IOptions<JwtOptions> jwtOptions)
+    public JwtTokenGenerator(IOptions<JwtOptions> jwtOptions, TimeProvider? timeProvider = null)
     {
         _jwtOptions = jwtOptions.Value;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public string GenerateAccessToken(User user)
@@ -43,11 +45,13 @@ public class JwtTokenGenerator : IJwtTokenGenerator
             claims.Add(new Claim(ClaimTypes.Email, user.Email));
         }
 
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
         var token = new JwtSecurityToken(
             issuer: _jwtOptions.Issuer,
             audience: _jwtOptions.Audience,
             claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(_jwtOptions.AccessTokenExpirationMinutes),
+            notBefore: utcNow,
+            expires: utcNow.AddMinutes(_jwtOptions.AccessTokenExpirationMinutes),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
@@ -58,7 +62,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
         var randomBytes = RandomNumberGenerator.GetBytes(64);
         var rawToken = Convert.ToBase64String(randomBytes);
         var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
-        var expiresAt = DateTime.UtcNow.AddDays(_jwtOptions.RefreshTokenExpirationDays);
+        var expiresAt = _timeProvider.GetUtcNow().UtcDateTime.AddDays(_jwtOptions.RefreshTokenExpirationDays);
 
         return (rawToken, tokenHash, expiresAt);
     }

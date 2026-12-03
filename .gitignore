@@ -481,3 +481,8 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 *.secrets.json
+
+# Test results and coverage reports
+TestResults/
+coveragereport/
+coverage-report/

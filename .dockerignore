@@ -1,0 +1,12 @@
+.git
+.vs
+**/bin
+**/obj
+TestResults
+coverage-report
+output
+tmp
+tmp-pdf
+*.user
+*.suo
+*.log
