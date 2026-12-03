@@ -163,12 +163,34 @@ namespace ResumeMaker.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("BlocksOrder")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ColorScheme")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("ContentJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CurrentPhotoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FontFamily")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Language")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PublicSlug")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("PublishedVersionId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -192,11 +214,71 @@ namespace ResumeMaker.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PublicSlug")
+                        .IsUnique()
+                        .HasFilter("[PublicSlug] IS NOT NULL");
+
                     b.HasIndex("TemplateId");
 
                     b.HasIndex("UserId");
 
                     b.ToTable("Resumes", (string)null);
+                });
+
+            modelBuilder.Entity("ResumeMaker.Domain.Entities.ResumePhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BlobKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<double>("CropHeight")
+                        .HasColumnType("float");
+
+                    b.Property<double>("CropWidth")
+                        .HasColumnType("float");
+
+                    b.Property<double>("CropX")
+                        .HasColumnType("float");
+
+                    b.Property<double>("CropY")
+                        .HasColumnType("float");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ImageHeight")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ImageWidth")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsCurrent")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ResumeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<double>("Zoom")
+                        .HasColumnType("float");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResumeId");
+
+                    b.ToTable("ResumePhotos", (string)null);
                 });
 
             modelBuilder.Entity("ResumeMaker.Domain.Entities.ResumeTemplate", b =>
@@ -290,12 +372,27 @@ namespace ResumeMaker.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("BlocksOrder")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ColorScheme")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("ContentJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("FontFamily")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Language")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("PhotoId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("ResumeId")
                         .HasColumnType("uniqueidentifier");
@@ -522,6 +619,17 @@ namespace ResumeMaker.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ResumeMaker.Domain.Entities.ResumePhoto", b =>
+                {
+                    b.HasOne("ResumeMaker.Domain.Entities.Resume", "Resume")
+                        .WithMany()
+                        .HasForeignKey("ResumeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Resume");
                 });
 
             modelBuilder.Entity("ResumeMaker.Domain.Entities.ResumeVersion", b =>
