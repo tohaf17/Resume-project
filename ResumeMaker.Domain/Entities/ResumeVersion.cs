@@ -12,6 +12,11 @@ public sealed class ResumeVersion
     public Guid TemplateId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string ContentJson { get; set; } = "{}";
+    public Guid? PhotoId { get; set; }
+    public string? ColorScheme { get; set; }
+    public string? FontFamily { get; set; }
+    public string? Language { get; set; }
+    public string? BlocksOrder { get; set; }
     public DateTime CreatedAt { get; set; }
 
     public Resume? Resume { get; set; }
