@@ -83,6 +83,8 @@ public sealed class LocalPrivateBlobStorageService : IBlobStorageService
         var contentType = Path.GetExtension(fullPath).ToLowerInvariant() switch
         {
             ".png" => "image/png",
+            ".pdf" => "application/pdf",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             _ => "image/jpeg"
         };
 

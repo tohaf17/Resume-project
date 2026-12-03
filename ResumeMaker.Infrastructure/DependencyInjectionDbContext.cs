@@ -39,12 +39,12 @@ namespace ResumeMaker.Infrastructure
             services.AddSingleton<IResumeExportQueue, ChannelResumeExportQueue>();
             services.AddScoped<IResumeExportService, ResumeExportService>();
             services.AddHostedService<ResumeExportWorker>();
+            services.AddSingleton<IResumeDocumentGenerator, PdfResumeDocumentGenerator>();
             //added by member 1
             services.AddScoped<IStaticPageService, StaticPageService>();
             services.AddScoped<ITemplateService, TemplateService>();
             services.AddScoped<IRegistrationPromptAnalyticsService, RegistrationPromptAnalyticsService>();
             services.AddScoped<IPhotoCleanupService, PhotoCleanupService>();
-            //.
             return services;
         }
     }
