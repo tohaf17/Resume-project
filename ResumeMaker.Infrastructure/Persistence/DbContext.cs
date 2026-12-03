@@ -27,6 +27,7 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<PhotoCleanupOutboxItem> PhotoCleanupOutbox { get; set; }
         //.
 
+        public DbSet<ResumePhoto> ResumePhotos { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

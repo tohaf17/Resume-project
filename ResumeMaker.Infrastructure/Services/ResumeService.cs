@@ -9,7 +9,8 @@ using System.Text.Json.Nodes;
 
 namespace ResumeMaker.Infrastructure.Services;
 
-public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService photoCleanupService) : IResumeService
+public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService photoCleanupService, 
+    IBlobStorageService blobStorageService) : IResumeService
 {
     public async Task<CreateResumeResponse> CreateAsync(
         Guid userId,
@@ -307,6 +308,18 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
             dbContext.ResumeVersions.RemoveRange(versions);
         }
 
+        var resumePhotos = await dbContext.ResumePhotos
+        .Where(p => p.ResumeId == resume.Id)
+        .ToListAsync(cancellationToken);
+
+        foreach (var photo in resumePhotos)
+        {
+            if (!string.IsNullOrWhiteSpace(photo.BlobKey))
+            {
+                photoKeys.Add(photo.BlobKey);
+            }
+        }
+
         dbContext.Resumes.Remove(resume);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -400,5 +413,313 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
         var raw = string.IsNullOrWhiteSpace(json) ? "{}" : json;
         using var doc = JsonDocument.Parse(raw);
         return doc.RootElement.Clone();
+    }
+
+    // US7E2
+    public async Task<UploadResumePhotoResponse?> UploadPhotoAsync(
+        Guid userId,
+        Guid resumeId,
+        Stream fileStream,
+        string contentType,
+        long fileSizeBytes,
+        PhotoCroppingDto cropping,
+        CancellationToken cancellationToken = default)
+    {
+        var (normalizedType, imgWidth, imgHeight) =
+            await ImageValidator.ValidateAndReadDimensionsAsync(fileStream, fileSizeBytes, cancellationToken);
+
+        if (cropping.Zoom <= 0 || cropping.Zoom > 10)
+            throw new ArgumentException("Параметр zoom має бути в межах від 0.1 до 10.");
+
+        if (cropping.Width <= 0 || cropping.Height <= 0 ||
+            cropping.X < 0 || cropping.Y < 0 ||
+            cropping.X + cropping.Width > imgWidth ||
+            cropping.Y + cropping.Height > imgHeight)
+        {
+            throw new ArgumentException(
+                $"Координати кадрування виходять за межі зображення ({imgWidth}x{imgHeight} px).");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+            return null;
+
+        var photoId = Guid.NewGuid();
+        var extension = normalizedType == "image/png" ? "png" : "jpg";
+        var blobKey = $"resumes/{resume.Id}/photos/{photoId}.{extension}";
+
+        await blobStorageService.UploadAsync(blobKey, fileStream, normalizedType, cancellationToken);
+
+        var previousPhotos = await dbContext.ResumePhotos
+            .Where(p => p.ResumeId == resume.Id && p.IsCurrent)
+            .ToListAsync(cancellationToken);
+
+        var referencedPhotoIds = await dbContext.ResumeVersions
+            .Where(v => v.ResumeId == resume.Id && v.PhotoId != null)
+            .Select(v => v.PhotoId!.Value)
+            .ToListAsync(cancellationToken);
+
+        var keysToDelete = new List<string>();
+        foreach (var prev in previousPhotos)
+        {
+            prev.IsCurrent = false;
+            if (!referencedPhotoIds.Contains(prev.Id))
+            {
+                keysToDelete.Add(prev.BlobKey);
+                dbContext.ResumePhotos.Remove(prev);
+            }
+        }
+
+        if (keysToDelete.Count > 0)
+        {
+            await photoCleanupService.EnqueueForDeletionAsync(resume.Id, keysToDelete, cancellationToken);
+        }
+
+        var now = DateTime.UtcNow;
+        var newPhoto = new ResumePhoto
+        {
+            Id = photoId,
+            ResumeId = resume.Id,
+            BlobKey = blobKey,
+            ContentType = normalizedType,
+            FileSizeBytes = fileSizeBytes,
+            ImageWidth = imgWidth,
+            ImageHeight = imgHeight,
+            CropX = cropping.X,
+            CropY = cropping.Y,
+            CropWidth = cropping.Width,
+            CropHeight = cropping.Height,
+            Zoom = cropping.Zoom,
+            IsCurrent = true,
+            CreatedAt = now
+        };
+
+        dbContext.ResumePhotos.Add(newPhoto);
+        resume.CurrentPhotoId = newPhoto.Id;
+        resume.UpdatedAt = now;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new UploadResumePhotoResponse
+        {
+            PhotoId = newPhoto.Id,
+            BlobUrl = blobStorageService.GenerateSignedReadUrl(newPhoto.BlobKey, TimeSpan.FromHours(1)),
+            Cropping = cropping
+        };
+    }
+
+    // US8E2
+    public async Task<IReadOnlyList<ResumeVersionItemResponse>?> GetVersionsAsync(
+        Guid userId,
+        Guid resumeId,
+        CancellationToken cancellationToken = default)
+    {
+        var exists = await dbContext.Resumes
+            .AsNoTracking()
+            .AnyAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (!exists)
+            return null;
+
+        return await dbContext.ResumeVersions
+            .AsNoTracking()
+            .Where(v => v.ResumeId == resumeId)
+            .OrderByDescending(v => v.VersionNumber)
+            .Select(v => new ResumeVersionItemResponse
+            {
+                VersionNumber = v.VersionNumber,
+                CreatedAt = v.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    // US9E2
+    public async Task<ResumeDetailsResponse?> RestoreVersionAsync(
+        Guid userId,
+        Guid resumeId,
+        int versionNumber,
+        CancellationToken cancellationToken = default)
+    {
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+            return null;
+
+        var version = await dbContext.ResumeVersions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(v => v.ResumeId == resumeId && v.VersionNumber == versionNumber, cancellationToken);
+
+        if (version is null)
+            return null;
+
+        resume.Title = version.Title;
+        resume.TemplateId = version.TemplateId;
+        resume.ContentJson = version.ContentJson;
+        resume.CurrentPhotoId = version.PhotoId;
+        resume.ColorScheme = version.ColorScheme;
+        resume.FontFamily = version.FontFamily;
+        resume.Language = version.Language;
+        resume.BlocksOrder = version.BlocksOrder;
+        resume.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new ResumeDetailsResponse
+        {
+            Id = resume.Id,
+            Title = resume.Title,
+            TemplateId = resume.TemplateId,
+            Status = resume.Status,
+            Content = ParseJsonOrEmpty(resume.ContentJson),
+            UpdatedAt = resume.UpdatedAt
+        };
+    }
+
+    // US10E2
+    public async Task<PublishResumeResponse?> PublishAsync(
+        Guid userId,
+        Guid resumeId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+            return null;
+
+        var now = DateTime.UtcNow;
+
+        if (string.IsNullOrWhiteSpace(resume.PublicSlug))
+        {
+            resume.PublicSlug = await GenerateUniqueSlugAsync(cancellationToken);
+        }
+
+        var currentMaxVersion = await dbContext.ResumeVersions
+            .Where(v => v.ResumeId == resume.Id)
+            .Select(v => (int?)v.VersionNumber)
+            .MaxAsync(cancellationToken) ?? 0;
+
+        var nextVersionNumber = currentMaxVersion + 1;
+
+        var publishedSnapshot = new ResumeVersion
+        {
+            Id = Guid.NewGuid(),
+            ResumeId = resume.Id,
+            VersionNumber = nextVersionNumber,
+            TemplateId = resume.TemplateId,
+            Title = resume.Title,
+            ContentJson = resume.ContentJson,
+            PhotoId = resume.CurrentPhotoId,
+            ColorScheme = resume.ColorScheme,
+            FontFamily = resume.FontFamily,
+            Language = resume.Language,
+            BlocksOrder = resume.BlocksOrder,
+            CreatedAt = now
+        };
+
+        dbContext.ResumeVersions.Add(publishedSnapshot);
+
+        resume.PublishedVersionId = publishedSnapshot.Id;
+        resume.Status = "Published";
+        resume.UpdatedAt = now;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new PublishResumeResponse
+        {
+            Slug = resume.PublicSlug,
+            PublicUrl = $"/r/{resume.PublicSlug}",
+            Status = resume.Status,
+            PublishedVersionNumber = nextVersionNumber
+        };
+    }
+
+    // US11E2
+    public async Task<PublicResumeResponse?> GetPublicBySlugAsync(
+        string slug,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(slug))
+            return null;
+
+        var normalizedSlug = slug.Trim();
+
+        var publishedData = await (
+            from r in dbContext.Resumes.AsNoTracking()
+            join v in dbContext.ResumeVersions.AsNoTracking() on r.PublishedVersionId equals v.Id
+            where r.PublicSlug == normalizedSlug && r.Status == "Published"
+            select new
+            {
+                r.PublicSlug,
+                v.Title,
+                v.TemplateId,
+                v.ContentJson,
+                v.ColorScheme,
+                v.FontFamily,
+                v.Language,
+                v.BlocksOrder,
+                v.PhotoId,
+                v.CreatedAt
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (publishedData is null)
+            return null;
+
+        string? photoUrl = null;
+        if (publishedData.PhotoId.HasValue)
+        {
+            var blobKey = await dbContext.ResumePhotos
+                .AsNoTracking()
+                .Where(p => p.Id == publishedData.PhotoId.Value)
+                .Select(p => p.BlobKey)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!string.IsNullOrWhiteSpace(blobKey))
+            {
+                photoUrl = blobStorageService.GenerateSignedReadUrl(blobKey, TimeSpan.FromHours(1));
+            }
+        }
+
+        return new PublicResumeResponse
+        {
+            Slug = publishedData.PublicSlug!,
+            Title = publishedData.Title,
+            TemplateId = publishedData.TemplateId,
+            Content = ParseJsonOrEmpty(publishedData.ContentJson),
+            ColorScheme = publishedData.ColorScheme,
+            FontFamily = publishedData.FontFamily,
+            Language = publishedData.Language,
+            BlocksOrder = publishedData.BlocksOrder,
+            PhotoUrl = photoUrl,
+            PublishedAt = publishedData.CreatedAt
+        };
+    }
+
+    private async Task<string> GenerateUniqueSlugAsync(CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(18);
+            var slug = Convert.ToBase64String(bytes)
+                .Replace('+', '-')
+                .Replace('/', '_')
+                .TrimEnd('=');
+
+            var exists = await dbContext.Resumes
+                .AsNoTracking()
+                .AnyAsync(r => r.PublicSlug == slug, cancellationToken);
+
+            if (!exists)
+                return slug;
+        }
+
+        throw new InvalidOperationException("Не вдалося згенерувати унікальний публічний slug.");
     }
 }
