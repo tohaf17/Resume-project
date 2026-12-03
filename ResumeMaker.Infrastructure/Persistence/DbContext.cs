@@ -28,6 +28,7 @@ namespace ResumeMaker.Infrastructure.Persistence
         //.
 
         public DbSet<ResumePhoto> ResumePhotos { get; set; }
+        public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

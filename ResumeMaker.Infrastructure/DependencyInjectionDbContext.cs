@@ -36,12 +36,15 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IGuestResumeService, GuestResumeService>();
             services.AddSingleton<ResumePdfRenderer>();
             services.AddHostedService<TelegramBotWorker>();
-            //added by member 1
+            services.AddSingleton<IResumeExportQueue, ChannelResumeExportQueue>();
+            services.AddScoped<IResumeExportService, ResumeExportService>();
+            services.AddHostedService<ResumeExportWorker>();
+            services.AddSingleton<IResumeDocumentGenerator, PdfResumeDocumentGenerator>();
+            services.AddScoped<IResumeDocumentGenerator, DocxResumeGenerator>();
             services.AddScoped<IStaticPageService, StaticPageService>();
             services.AddScoped<ITemplateService, TemplateService>();
             services.AddScoped<IRegistrationPromptAnalyticsService, RegistrationPromptAnalyticsService>();
             services.AddScoped<IPhotoCleanupService, PhotoCleanupService>();
-            //.
             return services;
         }
     }
