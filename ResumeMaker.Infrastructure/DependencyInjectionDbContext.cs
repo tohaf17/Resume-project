@@ -40,7 +40,7 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IResumeExportService, ResumeExportService>();
             services.AddHostedService<ResumeExportWorker>();
             services.AddSingleton<IResumeDocumentGenerator, PdfResumeDocumentGenerator>();
-            //added by member 1
+            services.AddScoped<IResumeDocumentGenerator, DocxResumeGenerator>();
             services.AddScoped<IStaticPageService, StaticPageService>();
             services.AddScoped<ITemplateService, TemplateService>();
             services.AddScoped<IRegistrationPromptAnalyticsService, RegistrationPromptAnalyticsService>();
