@@ -152,4 +152,57 @@ public sealed class ResumesEpic2ControllerTests
         public Task<PublicResumeResponse?> GetPublicBySlugAsync(string slug, CancellationToken cancellationToken = default)
             => Task.FromResult(PublicResponse);
     }
+
+    [Fact]
+    public async Task UploadPhoto_WhenCroppingJsonIsInvalid_ReturnsBadRequest()
+    {
+        // Arrange
+        var controller = CreateResumesController(new StubResumeService(), new StubBlobStorageService(), Guid.NewGuid());
+        await using var stream = new MemoryStream([0x89, 0x50, 0x4E, 0x47]);
+        var formFile = new FormFile(stream, 0, stream.Length, "file", "avatar.png")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "image/png"
+        };
+
+        // Act
+        var result = await controller.UploadPhoto(
+            Guid.NewGuid(), formFile, 0, 0, 100, 100, 1.0, cropping: "{invalid-json");
+
+        // Assert
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task RestoreAndPublish_WhenResumeNotFound_ReturnNotFound()
+    {
+        // Arrange
+        var controller = CreateResumesController(new StubResumeService(), new StubBlobStorageService(), Guid.NewGuid());
+        var resumeId = Guid.NewGuid();
+
+        // Act
+        var restoreResult = await controller.RestoreVersion(resumeId, 1, CancellationToken.None);
+        var publishResult = await controller.Publish(resumeId, CancellationToken.None);
+
+        // Assert
+        Assert.IsType<NotFoundObjectResult>(restoreResult);
+        Assert.IsType<NotFoundObjectResult>(publishResult);
+    }
+
+    [Fact]
+    public void PublicResumeResponse_DoesNotExposePrivateOrInternalFields()
+    {
+        // Arrange & Act
+        var propertyNames = typeof(PublicResumeResponse)
+            .GetProperties()
+            .Select(p => p.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Assert
+        Assert.DoesNotContain("UserId", propertyNames);
+        Assert.DoesNotContain("Id", propertyNames);
+        Assert.DoesNotContain("Status", propertyNames);
+        Assert.DoesNotContain("PublishedVersionId", propertyNames);
+        Assert.DoesNotContain("CurrentPhotoId", propertyNames);
+    }
 }

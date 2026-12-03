@@ -9,7 +9,9 @@ using System.Text.Json.Nodes;
 
 namespace ResumeMaker.Infrastructure.Services;
 
-public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService photoCleanupService, 
+public sealed class ResumeService(
+    AppDbContext dbContext,
+    IPhotoCleanupService photoCleanupService,
     IBlobStorageService blobStorageService) : IResumeService
 {
     public async Task<CreateResumeResponse> CreateAsync(
@@ -68,6 +70,7 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
             CreatedAt = resume.CreatedAt
         };
     }
+
     public async Task<IReadOnlyList<ResumeListItemResponse>> GetUserResumesAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -204,6 +207,11 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
                 TemplateId = resume.TemplateId,
                 Title = resume.Title,
                 ContentJson = resume.ContentJson,
+                PhotoId = resume.CurrentPhotoId,
+                ColorScheme = resume.ColorScheme,
+                FontFamily = resume.FontFamily,
+                Language = resume.Language,
+                BlocksOrder = resume.BlocksOrder,
                 CreatedAt = now
             });
         }
@@ -294,6 +302,10 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
             .Where(v => v.ResumeId == resume.Id)
             .ToListAsync(cancellationToken);
 
+        var resumePhotos = await dbContext.ResumePhotos
+            .Where(p => p.ResumeId == resume.Id)
+            .ToListAsync(cancellationToken);
+
         var photoKeys = new HashSet<string>(StringComparer.Ordinal);
         CollectPhotoKeys(resume.ContentJson, photoKeys);
         foreach (var version in versions)
@@ -301,23 +313,19 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
             CollectPhotoKeys(version.ContentJson, photoKeys);
         }
 
-        await photoCleanupService.EnqueueForDeletionAsync(resume.Id, photoKeys, cancellationToken);
-
-        if (versions.Count > 0)
-        {
-            dbContext.ResumeVersions.RemoveRange(versions);
-        }
-
-        var resumePhotos = await dbContext.ResumePhotos
-        .Where(p => p.ResumeId == resume.Id)
-        .ToListAsync(cancellationToken);
-
         foreach (var photo in resumePhotos)
         {
             if (!string.IsNullOrWhiteSpace(photo.BlobKey))
             {
                 photoKeys.Add(photo.BlobKey);
             }
+        }
+
+        await photoCleanupService.EnqueueForDeletionAsync(resume.Id, photoKeys, cancellationToken);
+
+        if (versions.Count > 0)
+        {
+            dbContext.ResumeVersions.RemoveRange(versions);
         }
 
         dbContext.Resumes.Remove(resume);
@@ -428,8 +436,13 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
         var (normalizedType, imgWidth, imgHeight) =
             await ImageValidator.ValidateAndReadDimensionsAsync(fileStream, fileSizeBytes, cancellationToken);
 
-        if (cropping.Zoom <= 0 || cropping.Zoom > 10)
-            throw new ArgumentException("Параметр zoom має бути в межах від 0.1 до 10.");
+        if (!double.IsFinite(cropping.X) || !double.IsFinite(cropping.Y) ||
+            !double.IsFinite(cropping.Width) || !double.IsFinite(cropping.Height) ||
+            !double.IsFinite(cropping.Zoom) ||
+            cropping.Zoom <= 0 || cropping.Zoom > 10)
+        {
+            throw new ArgumentException("Некоректні параметри масштабу або координат кадрування.");
+        }
 
         if (cropping.Width <= 0 || cropping.Height <= 0 ||
             cropping.X < 0 || cropping.Y < 0 ||
@@ -452,8 +465,8 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
 
         await blobStorageService.UploadAsync(blobKey, fileStream, normalizedType, cancellationToken);
 
-        var previousPhotos = await dbContext.ResumePhotos
-            .Where(p => p.ResumeId == resume.Id && p.IsCurrent)
+        var existingPhotos = await dbContext.ResumePhotos
+            .Where(p => p.ResumeId == resume.Id)
             .ToListAsync(cancellationToken);
 
         var referencedPhotoIds = await dbContext.ResumeVersions
@@ -462,7 +475,7 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
             .ToListAsync(cancellationToken);
 
         var keysToDelete = new List<string>();
-        foreach (var prev in previousPhotos)
+        foreach (var prev in existingPhotos)
         {
             prev.IsCurrent = false;
             if (!referencedPhotoIds.Contains(prev.Id))
@@ -564,6 +577,15 @@ public sealed class ResumeService(AppDbContext dbContext, IPhotoCleanupService p
         resume.Language = version.Language;
         resume.BlocksOrder = version.BlocksOrder;
         resume.UpdatedAt = DateTime.UtcNow;
+
+        var photos = await dbContext.ResumePhotos
+            .Where(p => p.ResumeId == resume.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var photo in photos)
+        {
+            photo.IsCurrent = version.PhotoId.HasValue && photo.Id == version.PhotoId.Value;
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 

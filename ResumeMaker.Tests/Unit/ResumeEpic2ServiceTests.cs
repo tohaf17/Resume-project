@@ -348,4 +348,95 @@ public sealed class ResumeEpic2ServiceTests : IDisposable
             Directory.Delete(_tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task UploadPhotoAsync_WhenFileExceeds5Mb_ThrowsArgumentException()
+    {
+        // Arrange 
+        var created = await _resumeService.CreateAsync(_ownerId, new CreateResumeRequest
+        {
+            Title = "Size Limit Test",
+            TemplateId = _templateId
+        });
+
+        var oversizedBytes = new byte[(5 * 1024 * 1024) + 1];
+        await using var stream = new MemoryStream(oversizedBytes);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _resumeService.UploadPhotoAsync(
+                _ownerId,
+                created.Id,
+                stream,
+                "image/png",
+                oversizedBytes.Length,
+                new PhotoCroppingDto { X = 0, Y = 0, Width = 100, Height = 100, Zoom = 1.0 }));
+    }
+
+    [Fact]
+    public async Task UploadPhotoAsync_DeletesUnreferencedOldPhoto_AndKeepsSnapshotReferencedPhoto()
+    {
+        // Arrange 
+        var created = await _resumeService.CreateAsync(_ownerId, new CreateResumeRequest
+        {
+            Title = "Photo Retention Test",
+            TemplateId = _templateId
+        });
+
+        var png = CreateMinimalPng(300, 300);
+        var crop = new PhotoCroppingDto { X = 0, Y = 0, Width = 200, Height = 200, Zoom = 1.0 };
+
+        await using var s1 = new MemoryStream(png);
+        var photo1 = await _resumeService.UploadPhotoAsync(_ownerId, created.Id, s1, "image/png", png.Length, crop);
+
+        await using var s2 = new MemoryStream(png);
+        var photo2 = await _resumeService.UploadPhotoAsync(_ownerId, created.Id, s2, "image/png", png.Length, crop);
+
+        Assert.False(await _dbContext.ResumePhotos.AnyAsync(p => p.Id == photo1!.PhotoId));
+        Assert.Single(_dbContext.PhotoCleanupOutbox);
+
+        await _resumeService.UpdateAsync(_ownerId, created.Id, new UpdateResumeRequest
+        {
+            Title = "With Photo 2",
+            TemplateId = _templateId,
+            Content = ParseJson("{}"),
+            SaveVersion = true
+        });
+
+        await using var s3 = new MemoryStream(png);
+        var photo3 = await _resumeService.UploadPhotoAsync(_ownerId, created.Id, s3, "image/png", png.Length, crop);
+
+        Assert.True(await _dbContext.ResumePhotos.AnyAsync(p => p.Id == photo2!.PhotoId));
+        Assert.True(await _dbContext.ResumePhotos.AnyAsync(p => p.Id == photo3!.PhotoId));
+        Assert.Single(_dbContext.PhotoCleanupOutbox);
+    }
+
+    [Fact]
+    public async Task ForeignUserOrMissingVersion_ReturnsNullForPhotoRestoreAndPublish()
+    {
+        // Arrange
+        var created = await _resumeService.CreateAsync(_ownerId, new CreateResumeRequest
+        {
+            Title = "Private Resume",
+            TemplateId = _templateId
+        });
+
+        var png = CreateMinimalPng(200, 200);
+        await using var stream = new MemoryStream(png);
+
+        // Act & Assert
+        var foreignPhoto = await _resumeService.UploadPhotoAsync(
+            _otherUserId, created.Id, stream, "image/png", png.Length,
+            new PhotoCroppingDto { X = 0, Y = 0, Width = 100, Height = 100, Zoom = 1.0 });
+        Assert.Null(foreignPhoto);
+
+        var foreignRestore = await _resumeService.RestoreVersionAsync(_otherUserId, created.Id, 1);
+        Assert.Null(foreignRestore);
+
+        var missingVersionRestore = await _resumeService.RestoreVersionAsync(_ownerId, created.Id, 999);
+        Assert.Null(missingVersionRestore);
+
+        var foreignPublish = await _resumeService.PublishAsync(_otherUserId, created.Id);
+        Assert.Null(foreignPublish);
+    }
 }
