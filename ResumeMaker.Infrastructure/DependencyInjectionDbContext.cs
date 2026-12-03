@@ -36,6 +36,9 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IGuestResumeService, GuestResumeService>();
             services.AddSingleton<ResumePdfRenderer>();
             services.AddHostedService<TelegramBotWorker>();
+            services.AddSingleton<IResumeExportQueue, ChannelResumeExportQueue>();
+            services.AddScoped<IResumeExportService, ResumeExportService>();
+            services.AddHostedService<ResumeExportWorker>();
             //added by member 1
             services.AddScoped<IStaticPageService, StaticPageService>();
             services.AddScoped<ITemplateService, TemplateService>();
