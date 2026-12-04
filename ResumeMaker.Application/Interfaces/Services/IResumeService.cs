@@ -36,7 +36,6 @@ public interface IResumeService
         Guid resumeId,
         CancellationToken cancellationToken = default);
 
-    // US7E2
     Task<UploadResumePhotoResponse?> UploadPhotoAsync(
         Guid userId,
         Guid resumeId,
@@ -46,27 +45,41 @@ public interface IResumeService
         PhotoCroppingDto cropping,
         CancellationToken cancellationToken = default);
 
-    // US8E2
     Task<IReadOnlyList<ResumeVersionItemResponse>?> GetVersionsAsync(
         Guid userId,
         Guid resumeId,
         CancellationToken cancellationToken = default);
 
-    // US9E2
     Task<ResumeDetailsResponse?> RestoreVersionAsync(
         Guid userId,
         Guid resumeId,
         int versionNumber,
         CancellationToken cancellationToken = default);
 
-    // US10E2
     Task<PublishResumeResponse?> PublishAsync(
         Guid userId,
         Guid resumeId,
         CancellationToken cancellationToken = default);
 
-    // US11E2
     Task<PublicResumeResponse?> GetPublicBySlugAsync(
         string slug,
+        CancellationToken cancellationToken = default);
+
+    Task<ResumeDetailsResponse?> UpdateColorAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeColorRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<ResumeDetailsResponse?> UpdateFontAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeFontRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<ResumeDetailsResponse?> UpdateBlocksOrderAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeBlocksOrderRequest request,
         CancellationToken cancellationToken = default);
 }
