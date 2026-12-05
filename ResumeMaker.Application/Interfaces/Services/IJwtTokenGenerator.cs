@@ -7,7 +7,7 @@ namespace ResumeMaker.Application.Interfaces.Services
 {
     public interface IJwtTokenGenerator
     {
-        string GenerateAccessToken(User user);
+        string GenerateAccessToken(User user, Guid? sessionId = null);
         (string RawToken, string TokenHash, DateTime ExpiresAt) GenerateRefreshToken();
     }
 }

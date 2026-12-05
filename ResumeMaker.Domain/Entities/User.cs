@@ -17,7 +17,7 @@ namespace ResumeMaker.Domain.Entities
         public UserRole Role { get; set; }
         public Guid? TariffPlanId { get; set; }
         public DateTime CreatedAt { get; set; }
-
+        public bool IsDeletionScheduled { get; set; }
         public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
         
     }
