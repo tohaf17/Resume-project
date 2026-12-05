@@ -146,6 +146,28 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                         dbContext.RefreshTokens.RemoveRange(refreshTokens);
                     }
 
+                    // Видаляємо локальні payment/subscription записи разом із персональним акаунтом
+                    var paymentIds = await dbContext.Payments
+                        .Where(payment => payment.UserId == request.UserId)
+                        .Select(payment => payment.Id)
+                        .ToListAsync(cancellationToken);
+                    if (paymentIds.Count > 0)
+                    {
+                        var webhookEvents = await dbContext.PaymentWebhookEvents
+                            .Where(paymentEvent => paymentEvent.PaymentId.HasValue && paymentIds.Contains(paymentEvent.PaymentId.Value))
+                            .ToListAsync(cancellationToken);
+                        dbContext.PaymentWebhookEvents.RemoveRange(webhookEvents);
+                        var payments = await dbContext.Payments
+                            .Where(payment => paymentIds.Contains(payment.Id))
+                            .ToListAsync(cancellationToken);
+                        dbContext.Payments.RemoveRange(payments);
+                    }
+
+                    var subscriptions = await dbContext.Subscriptions
+                        .Where(subscription => subscription.UserId == request.UserId)
+                        .ToListAsync(cancellationToken);
+                    dbContext.Subscriptions.RemoveRange(subscriptions);
+
                     // Видаляємо заявки Telegram (якщо TelegramUserId заповнений) та самого користувача
                     var user = await dbContext.Users
                         .FirstOrDefaultAsync(u => u.Id == request.UserId, cancellationToken);

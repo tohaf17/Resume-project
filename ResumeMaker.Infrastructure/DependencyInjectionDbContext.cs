@@ -48,6 +48,12 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IAdminTemplateService, AdminTemplateService>();
             services.AddScoped<IRegistrationPromptAnalyticsService, RegistrationPromptAnalyticsService>();
             services.AddScoped<IPhotoCleanupService, PhotoCleanupService>();
+            services.AddSingleton<HttpClient>();
+            services.AddScoped<ITariffPlanService, TariffPlanService>();
+            services.AddScoped<IEntitlementService, EntitlementService>();
+            services.AddScoped<IPaymentProvider, StripePaymentProvider>();
+            services.AddScoped<IPaymentService, PaymentService>();
+            services.AddHostedService<SubscriptionExpirationBackgroundService>();
             return services;
         }
     }
