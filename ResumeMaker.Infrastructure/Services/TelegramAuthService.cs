@@ -172,7 +172,6 @@ namespace ResumeMaker.Infrastructure.Services
                 user.TelegramUsername = authRequest.TelegramUsername;
             }
 
-            var accessToken = _jwtGenerator.GenerateAccessToken(user);
             var (rawRefreshToken, refreshTokenHash, refreshExpiresAt) = _jwtGenerator.GenerateRefreshToken();
 
             var refreshTokenEntity = new RefreshToken
@@ -183,6 +182,8 @@ namespace ResumeMaker.Infrastructure.Services
                 ExpiresAt = refreshExpiresAt,
                 CreatedAt = utcNow
             };
+
+            var accessToken = _jwtGenerator.GenerateAccessToken(user, refreshTokenEntity.Id);
 
             await _userRepository.AddRefreshTokenAsync(refreshTokenEntity, token);
             await _userRepository.SaveChangesAsync(token);
@@ -221,7 +222,6 @@ namespace ResumeMaker.Infrastructure.Services
             if (!await _userRepository.TryRevokeRefreshTokenAsync(tokenHash, utcNow, token))
                 return (null, "Недійсний або вже відкликаний refresh token.");
 
-            var newAccessToken = _jwtGenerator.GenerateAccessToken(existingToken.User);
             var (newRawRefreshToken, newRefreshTokenHash, newRefreshExpiresAt) = _jwtGenerator.GenerateRefreshToken();
 
             var newRefreshTokenEntity = new RefreshToken
@@ -232,6 +232,8 @@ namespace ResumeMaker.Infrastructure.Services
                 ExpiresAt = newRefreshExpiresAt,
                 CreatedAt = utcNow
             };
+
+            var newAccessToken = _jwtGenerator.GenerateAccessToken(existingToken.User, newRefreshTokenEntity.Id);
 
             await _userRepository.AddRefreshTokenAsync(newRefreshTokenEntity, token);
             await _userRepository.SaveChangesAsync(token);

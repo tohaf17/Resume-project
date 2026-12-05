@@ -43,6 +43,28 @@ builder.Services
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var sidClaim = context.Principal?.FindFirst("sid")?.Value;
+                if (string.IsNullOrWhiteSpace(sidClaim) || !Guid.TryParse(sidClaim, out var sessionId))
+                    return;
+
+                var dbContext = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var isRevoked = await dbContext.RefreshTokens
+                    .AsNoTracking()
+                    .AnyAsync(
+                        t => t.Id == sessionId && t.RevokedAt != null,
+                        context.HttpContext.RequestAborted);
+
+                if (isRevoked)
+                {
+                    context.Fail("Сесію було завершено.");
+                }
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
