@@ -12,10 +12,12 @@ namespace ResumeMaker.Infrastructure.Services;
 public sealed class TemplateService : ITemplateService
 {
     private readonly AppDbContext _dbContext;
+    private readonly IBlobStorageService _blobStorageService;
 
-    public TemplateService(AppDbContext dbContext)
+    public TemplateService(AppDbContext dbContext, IBlobStorageService blobStorageService)
     {
         _dbContext = dbContext;
+        _blobStorageService = blobStorageService;
     }
 
     public async Task<IReadOnlyList<TemplateSummaryResponse>> GetGalleryAsync(
@@ -68,5 +70,20 @@ public sealed class TemplateService : ITemplateService
                 t.StructureSchemaJson,
                 t.IsPremium))
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<(Stream Content, string ContentType)?> GetPreviewAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var blobKey = await _dbContext.ResumeTemplates
+            .AsNoTracking()
+            .Where(t => t.Id == id && t.IsActive && t.IsPublished && t.PreviewBlobKey != "")
+            .Select(t => t.PreviewBlobKey)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return string.IsNullOrWhiteSpace(blobKey)
+            ? null
+            : await _blobStorageService.OpenReadAsync(blobKey, cancellationToken);
     }
 }

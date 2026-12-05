@@ -43,4 +43,11 @@ public sealed class TemplatesController : ControllerBase
 
         return Ok(template);
     }
+
+    [HttpGet("{id:guid}/preview")]
+    public async Task<IActionResult> GetPreviewAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var preview = await _templateService.GetPreviewAsync(id, cancellationToken);
+        return preview is null ? NotFound() : File(preview.Value.Content, preview.Value.ContentType);
+    }
 }

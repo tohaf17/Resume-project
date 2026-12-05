@@ -16,4 +16,8 @@ public interface ITemplateService
     Task<TemplateDetailsResponse?> GetByIdAsync(
         Guid id,
         CancellationToken cancellationToken = default);
+
+    Task<(Stream Content, string ContentType)?> GetPreviewAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
 }
