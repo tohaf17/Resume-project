@@ -53,19 +53,17 @@ namespace Resume_Maker.Controllers
                 });
         }
 
-        [HttpGet("deletion/{requestId:guid}")]
-        [Authorize(Policy = "ReadAccountDeletionStatus")]
+        [HttpGet("deletion-status/{requestId:guid}")]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetDeletionStatus(
             Guid requestId,
+            [FromHeader(Name = "X-Deletion-Status-Token")] string? statusAccessToken,
             CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId))
-                return Unauthorized();
-
             var status = await _accountDeletionService.GetStatusByRequestIdAsync(
-                userId, requestId, cancellationToken);
+                requestId, statusAccessToken, cancellationToken);
 
             if (status is null)
                 return NotFound(new { message = "Заявку на видалення не знайдено." });

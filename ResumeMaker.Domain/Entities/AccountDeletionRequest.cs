@@ -9,6 +9,8 @@ namespace ResumeMaker.Domain.Entities
         public AccountDeletionStatus Status { get; set; }
         public DateTime RequestedAt { get; set; }
         public DateTime? CompletedAt { get; set; }
+        public string StatusAccessTokenHash { get; set; } = string.Empty;
+        public DateTime StatusAccessTokenExpiresAt { get; set; }
         public string? ErrorMessage { get; set; }
     }
 }

@@ -11,8 +11,8 @@ namespace ResumeMaker.Application.Interfaces.Services
             CancellationToken cancellationToken = default);
 
         Task<AccountDeletionStatusResponse?> GetStatusByRequestIdAsync(
-            Guid userId,
             Guid requestId,
+            string? statusAccessToken,
             CancellationToken cancellationToken = default);
     }
 }

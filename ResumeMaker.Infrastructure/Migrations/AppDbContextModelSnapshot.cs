@@ -32,7 +32,8 @@ namespace ResumeMaker.Infrastructure.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<string>("ErrorMessage")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<DateTime>("RequestedAt")
                         .HasColumnType("datetime2");
@@ -40,12 +41,24 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<DateTime>("StatusAccessTokenExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("StatusAccessTokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
-                    b.ToTable("AccountDeletionRequests");
+                    b.HasIndex("Id", "StatusAccessTokenHash");
+
+                    b.HasIndex("UserId", "Status");
+
+                    b.ToTable("AccountDeletionRequests", (string)null);
                 });
 
             modelBuilder.Entity("ResumeMaker.Domain.Entities.ExportJob", b =>

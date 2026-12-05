@@ -8,5 +8,6 @@ namespace ResumeMaker.Application.DTOs.Responses
         Guid RequestId,
         string Status,
         DateTime RequestedAt,
-        DateTime? CompletedAt = null);
+        DateTime? CompletedAt = null,
+        string? StatusAccessToken = null);
 }
