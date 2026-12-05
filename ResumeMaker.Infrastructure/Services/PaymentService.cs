@@ -38,32 +38,33 @@ public sealed class PaymentService(
         if (plan.Price <= 0)
             return (null, "Free-тариф не потребує checkout.", false);
 
-        var existing = await dbContext.Payments.AsNoTracking()
+        Payment payment;
+        var existing = await dbContext.Payments
             .FirstOrDefaultAsync(p => p.UserId == userId && p.IdempotencyKey == idempotencyKey, cancellationToken);
         if (existing is not null)
         {
             if (existing.TariffPlanId != plan.Id)
                 return (null, "Idempotency-Key вже використано для іншого тарифу.", true);
-            return (new CheckoutResponse(existing.Id, existing.Status.ToString(), existing.CheckoutUrl), null, false);
-        }
+            if (!string.IsNullOrWhiteSpace(existing.CheckoutUrl) || existing.Status != PaymentStatus.Pending)
+                return (new CheckoutResponse(existing.Id, existing.Status.ToString(), existing.CheckoutUrl), null, false);
 
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var payment = new Payment
+            // Reuse a pending payment after a provider failure instead of creating a duplicate.
+            payment = existing;
+        }
+        else
         {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            TariffPlanId = plan.Id,
-            Amount = plan.Price,
-            Currency = plan.Currency,
-            Status = PaymentStatus.Pending,
-            CreatedAt = now,
-            UpdatedAt = now,
-            DurationDaysSnapshot = plan.DurationDays,
-            TariffNameSnapshot = plan.Name,
-            IdempotencyKey = idempotencyKey.Trim()
-        };
-        dbContext.Payments.Add(payment);
-        await dbContext.SaveChangesAsync(cancellationToken);
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            payment = new Payment
+            {
+                Id = Guid.NewGuid(), UserId = userId, TariffPlanId = plan.Id,
+                Amount = plan.Price, Currency = plan.Currency, Status = PaymentStatus.Pending,
+                CreatedAt = now, UpdatedAt = now, DurationDaysSnapshot = plan.DurationDays,
+                TariffNameSnapshot = plan.Name,
+                IdempotencyKey = idempotencyKey.Trim()
+            };
+            dbContext.Payments.Add(payment);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
 
         try
         {

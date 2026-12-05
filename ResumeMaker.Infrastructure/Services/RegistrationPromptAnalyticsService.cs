@@ -46,6 +46,7 @@ public sealed class RegistrationPromptAnalyticsService : IRegistrationPromptAnal
             CreatedAt = DateTime.UtcNow
         };
 
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         _dbContext.RegistrationPromptEvents.Add(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);
         if (request.EventType == RegistrationPromptEventType.Shown)
@@ -60,6 +61,7 @@ public sealed class RegistrationPromptAnalyticsService : IRegistrationPromptAnal
                 eventId: entity.Id,
                 cancellationToken: cancellationToken);
         }
+        await transaction.CommitAsync(cancellationToken);
 
         return (new TrackRegistrationPromptResponse(entity.Id, entity.CreatedAt), null);
     }

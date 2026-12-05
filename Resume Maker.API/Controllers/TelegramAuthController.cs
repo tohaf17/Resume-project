@@ -37,6 +37,7 @@ namespace Resume_Maker.Controllers
             return Ok(result);
         }
         [HttpPost("telegram/verify")]
+        [EnableRateLimiting("telegram-verify")]
         public async Task<IActionResult> VerifyAuth([FromBody] VerifyTelegramAuthRequest request,CancellationToken token=default!)
         {
             var (response, error) = await _telegramAuthService.VerifyAuthAsync(request, token);

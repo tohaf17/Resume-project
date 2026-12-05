@@ -52,7 +52,6 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                 .Where(r =>
                     r.Status == AccountDeletionStatus.DeletionScheduled ||
                     (r.Status == AccountDeletionStatus.Failed &&
-                     r.AttemptCount < MaxAttempts &&
                      (r.NextAttemptAt == null || r.NextAttemptAt <= DateTime.UtcNow)))
                 .OrderBy(r => r.RequestedAt)
                 .Take(10)
@@ -168,6 +167,10 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                         .ToListAsync(cancellationToken);
                     dbContext.Subscriptions.RemoveRange(subscriptions);
 
+                    await dbContext.ActivityLogs
+                        .Where(log => log.UserId == request.UserId)
+                        .ExecuteDeleteAsync(cancellationToken);
+
                     // Видаляємо заявки Telegram (якщо TelegramUserId заповнений) та самого користувача
                     var user = await dbContext.Users
                         .FirstOrDefaultAsync(u => u.Id == request.UserId, cancellationToken);
@@ -206,9 +209,8 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                     {
                         failedRequest.Status = AccountDeletionStatus.Failed;
                         failedRequest.ErrorMessage = "ACCOUNT_DELETION_RETRYABLE_FAILURE";
-                        failedRequest.NextAttemptAt = failedRequest.AttemptCount < MaxAttempts
-                            ? DateTime.UtcNow.AddSeconds(5)
-                            : null;
+                        var retryDelaySeconds = Math.Min(300, Math.Pow(2, Math.Min(failedRequest.AttemptCount, 8)) * 5);
+                        failedRequest.NextAttemptAt = DateTime.UtcNow.AddSeconds(retryDelaySeconds);
                         await dbContext.SaveChangesAsync(cancellationToken);
                     }
                 }
