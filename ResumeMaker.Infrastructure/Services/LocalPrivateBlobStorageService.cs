@@ -105,7 +105,8 @@ public sealed class LocalPrivateBlobStorageService : IBlobStorageService
     {
         var normalized = blobKey.Replace('\\', '/').TrimStart('/');
         var fullPath = Path.GetFullPath(Path.Combine(_storageRoot, normalized));
-        var rootFullPath = Path.GetFullPath(_storageRoot);
+        var rootFullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_storageRoot))
+                            + Path.DirectorySeparatorChar;
 
         if (!fullPath.StartsWith(rootFullPath, StringComparison.OrdinalIgnoreCase))
         {

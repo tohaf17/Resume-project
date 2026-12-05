@@ -86,17 +86,27 @@ public sealed class ResumeExportWorker(
             .FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
 
         if (job is null ||
-            job.Status is ExportStatus.Completed or ExportStatus.Failed or ExportStatus.Expired or ExportStatus.Processing)
+            job.Status is ExportStatus.Completed or ExportStatus.Failed or ExportStatus.Expired)
         {
             return;
         }
 
+        // Claim the job atomically so duplicate queue messages or multiple app instances
+        // cannot process the same queued export at the same time.
+        var claimed = await dbContext.ExportJobs
+            .Where(j => j.Id == jobId && j.Status == ExportStatus.Queued)
+            .ExecuteUpdateAsync(updates => updates
+                .SetProperty(j => j.Status, ExportStatus.Processing)
+                .SetProperty(j => j.AttemptCount, j => j.AttemptCount + 1), cancellationToken);
+        if (claimed != 1)
+            return;
+
+        job = await dbContext.ExportJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+        if (job is null)
+            return;
+
         var startedAt = DateTime.UtcNow;
         var queueWaitMs = (startedAt - job.CreatedAt).TotalMilliseconds;
-
-        job.Status = ExportStatus.Processing;
-        job.AttemptCount += 1;
-        await dbContext.SaveChangesAsync(cancellationToken);
 
         var stopwatch = Stopwatch.StartNew();
 

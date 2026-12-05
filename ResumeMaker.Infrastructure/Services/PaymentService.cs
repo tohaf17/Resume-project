@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ResumeMaker.Application.DTOs.Request;
@@ -38,32 +39,48 @@ public sealed class PaymentService(
         if (plan.Price <= 0)
             return (null, "Free-тариф не потребує checkout.", false);
 
-        var existing = await dbContext.Payments.AsNoTracking()
+        Payment payment;
+        var existing = await dbContext.Payments
             .FirstOrDefaultAsync(p => p.UserId == userId && p.IdempotencyKey == idempotencyKey, cancellationToken);
         if (existing is not null)
         {
             if (existing.TariffPlanId != plan.Id)
                 return (null, "Idempotency-Key вже використано для іншого тарифу.", true);
-            return (new CheckoutResponse(existing.Id, existing.Status.ToString(), existing.CheckoutUrl), null, false);
-        }
+            if (!string.IsNullOrWhiteSpace(existing.CheckoutUrl) || existing.Status != PaymentStatus.Pending)
+                return (new CheckoutResponse(existing.Id, existing.Status.ToString(), existing.CheckoutUrl), null, false);
 
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var payment = new Payment
+            // Reuse a pending payment after a provider failure instead of creating a duplicate.
+            payment = existing;
+        }
+        else
         {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            TariffPlanId = plan.Id,
-            Amount = plan.Price,
-            Currency = plan.Currency,
-            Status = PaymentStatus.Pending,
-            CreatedAt = now,
-            UpdatedAt = now,
-            DurationDaysSnapshot = plan.DurationDays,
-            TariffNameSnapshot = plan.Name,
-            IdempotencyKey = idempotencyKey.Trim()
-        };
-        dbContext.Payments.Add(payment);
-        await dbContext.SaveChangesAsync(cancellationToken);
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            payment = new Payment
+            {
+                Id = Guid.NewGuid(), UserId = userId, TariffPlanId = plan.Id,
+                Amount = plan.Price, Currency = plan.Currency, Status = PaymentStatus.Pending,
+                CreatedAt = now, UpdatedAt = now, DurationDaysSnapshot = plan.DurationDays,
+                TariffNameSnapshot = plan.Name,
+                IdempotencyKey = idempotencyKey.Trim()
+            };
+            dbContext.Payments.Add(payment);
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex)
+            {
+                dbContext.Entry(payment).State = EntityState.Detached;
+                payment = await dbContext.Payments.FirstOrDefaultAsync(
+                    p => p.UserId == userId && p.IdempotencyKey == idempotencyKey,
+                    cancellationToken)
+                    ?? throw new InvalidOperationException("Payment idempotency conflict could not be resolved.", ex);
+                if (payment.TariffPlanId != plan.Id)
+                    return (null, "Idempotency-Key вже використано для іншого тарифу.", true);
+                if (!string.IsNullOrWhiteSpace(payment.CheckoutUrl) || payment.Status != PaymentStatus.Pending)
+                    return (new CheckoutResponse(payment.Id, payment.Status.ToString(), payment.CheckoutUrl), null, false);
+            }
+        }
 
         try
         {
@@ -130,8 +147,12 @@ public sealed class PaymentService(
         var eventType = root.GetProperty("type").GetString();
         if (string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(eventType))
             return false;
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         if (await dbContext.PaymentWebhookEvents.AnyAsync(e => e.Provider == "Stripe" && e.ExternalEventId == eventId, cancellationToken))
+        {
+            await transaction.CommitAsync(cancellationToken);
             return true;
+        }
 
         if (!root.TryGetProperty("data", out var data) || !data.TryGetProperty("object", out var session))
             return false;
@@ -148,7 +169,6 @@ public sealed class PaymentService(
         if (payment is null || (payment.ExternalPaymentId is not null && payment.ExternalPaymentId != sessionId))
             return false;
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var receivedEvent = new PaymentWebhookEvent
         {
             Id = Guid.NewGuid(),

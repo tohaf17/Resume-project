@@ -16,6 +16,7 @@ namespace Resume_Maker.Controllers
         }
 
         [HttpPost("login")]
+        [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("admin-login")]
         public async Task<IActionResult> Login(
             [FromBody] AdminLoginRequest request,
             CancellationToken cancellationToken)

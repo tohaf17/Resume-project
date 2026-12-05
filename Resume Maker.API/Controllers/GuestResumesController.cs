@@ -24,6 +24,7 @@ namespace Resume_Maker.Controllers
         }
 
         [HttpPost]
+        [EnableRateLimiting("guest-draft")]
         public async Task<IActionResult> CreateDraft(
             [FromBody] CreateGuestResumeRequest request,
             CancellationToken cancellationToken = default)

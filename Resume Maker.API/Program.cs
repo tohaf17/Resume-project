@@ -87,9 +87,16 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("PublicApiPolicy", policy =>
     {
-        policy.AllowAnyOrigin()
-              .AllowAnyHeader()
-              .AllowAnyMethod();
+        var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+        if (origins.Length == 0 && !builder.Environment.IsDevelopment())
+            throw new InvalidOperationException("Cors:AllowedOrigins must be configured outside Development.");
+
+        if (origins.Length == 0)
+            policy.AllowAnyOrigin();
+        else
+            policy.WithOrigins(origins);
+
+        policy.AllowAnyHeader().AllowAnyMethod();
     });
 });
 
@@ -121,6 +128,36 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0
             });
     });
+
+    options.AddPolicy("admin-login", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
+    options.AddPolicy("telegram-verify", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
+    options.AddPolicy("guest-draft", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 // Конфігурація TelegramBotOptions та сервісів видалення акаунта
@@ -135,6 +172,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.MigrateAsync();
     var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
 
     var adminEmail = builder.Configuration["AdminBootstrap:Email"];
