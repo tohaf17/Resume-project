@@ -18,6 +18,8 @@ public sealed class AccountDeletionRequestConfiguration : IEntityTypeConfigurati
         builder.Property(request => request.StatusAccessTokenExpiresAt)
             .IsRequired();
 
+        builder.HasIndex(request => new { request.Status, request.NextAttemptAt });
+
         builder.Property(request => request.ErrorMessage)
             .HasMaxLength(2000)
             .IsRequired(false);

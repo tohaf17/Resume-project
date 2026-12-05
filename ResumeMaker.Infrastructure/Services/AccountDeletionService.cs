@@ -89,6 +89,7 @@ namespace ResumeMaker.Infrastructure.Services
                 Id = Guid.NewGuid(),
                 UserId = userId,
                 Status = AccountDeletionStatus.DeletionScheduled,
+                AttemptCount = 0,
                 RequestedAt = utcNow,
                 StatusAccessTokenHash = HashStatusAccessToken(statusAccessToken),
                 StatusAccessTokenExpiresAt = utcNow.Add(StatusAccessTokenLifetime)

@@ -2,6 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Enums;
 using ResumeMaker.Infrastructure.Persistence;
 
@@ -11,6 +12,7 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<AccountDeletionBackgroundService> _logger;
+        private const int MaxAttempts = 3;
 
         public AccountDeletionBackgroundService(
             IServiceScopeFactory scopeFactory,
@@ -47,7 +49,11 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
             var pendingRequests = await dbContext.AccountDeletionRequests
-                .Where(r => r.Status == AccountDeletionStatus.DeletionScheduled)
+                .Where(r =>
+                    r.Status == AccountDeletionStatus.DeletionScheduled ||
+                    (r.Status == AccountDeletionStatus.Failed &&
+                     r.AttemptCount < MaxAttempts &&
+                     (r.NextAttemptAt == null || r.NextAttemptAt <= DateTime.UtcNow)))
                 .OrderBy(r => r.RequestedAt)
                 .Take(10)
                 .ToListAsync(cancellationToken);
@@ -55,6 +61,8 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
             foreach (var request in pendingRequests)
             {
                 request.Status = AccountDeletionStatus.InProgress;
+                request.AttemptCount += 1;
+                request.NextAttemptAt = null;
                 await dbContext.SaveChangesAsync(cancellationToken);
 
                 try
@@ -71,6 +79,20 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                     var exportJobs = await dbContext.ExportJobs
                         .Where(e => e.UserId == request.UserId || resumeIds.Contains(e.ResumeId))
                         .ToListAsync(cancellationToken);
+
+                    var blobKeys = resumes
+                        .SelectMany(resume => dbContext.ResumePhotos
+                            .Where(photo => photo.ResumeId == resume.Id)
+                            .Select(photo => photo.BlobKey))
+                        .Concat(exportJobs.Select(job => job.FileKey))
+                        .Where(key => !string.IsNullOrWhiteSpace(key))
+                        .Select(key => key!)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+
+                    var blobStorage = scope.ServiceProvider.GetRequiredService<IBlobStorageService>();
+                    foreach (var blobKey in blobKeys)
+                        await blobStorage.DeleteAsync(blobKey, cancellationToken);
 
                     if (exportJobs.Count > 0)
                     {
@@ -152,6 +174,7 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                 }
                 catch (Exception ex)
                 {
+                    _logger.LogWarning(ex, "Спроба видалення акаунта {RequestId} завершилася помилкою.", request.Id);
                     dbContext.ChangeTracker.Clear();
 
                     var failedRequest = await dbContext.AccountDeletionRequests
@@ -160,7 +183,10 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                     if (failedRequest is not null)
                     {
                         failedRequest.Status = AccountDeletionStatus.Failed;
-                        failedRequest.ErrorMessage = ex.Message;
+                        failedRequest.ErrorMessage = "ACCOUNT_DELETION_RETRYABLE_FAILURE";
+                        failedRequest.NextAttemptAt = failedRequest.AttemptCount < MaxAttempts
+                            ? DateTime.UtcNow.AddSeconds(5)
+                            : null;
                         await dbContext.SaveChangesAsync(cancellationToken);
                     }
                 }

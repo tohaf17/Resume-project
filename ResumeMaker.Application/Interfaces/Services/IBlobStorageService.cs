@@ -8,6 +8,10 @@ public interface IBlobStorageService
         string contentType,
         CancellationToken cancellationToken = default);
 
+    Task DeleteAsync(
+        string blobKey,
+        CancellationToken cancellationToken = default);
+
     string GenerateSignedReadUrl(string blobKey, TimeSpan lifetime);
 
     bool ValidateSignedUrl(string blobKey, long expiresUnix, string signature);

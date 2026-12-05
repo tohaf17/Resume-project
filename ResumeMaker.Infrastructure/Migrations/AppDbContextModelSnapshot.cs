@@ -28,12 +28,18 @@ namespace ResumeMaker.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("ErrorMessage")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime>("RequestedAt")
                         .HasColumnType("datetime2");
@@ -55,6 +61,8 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Id", "StatusAccessTokenHash");
+
+                    b.HasIndex("Status", "NextAttemptAt");
 
                     b.HasIndex("UserId", "Status");
 

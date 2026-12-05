@@ -48,6 +48,15 @@ public sealed class LocalPrivateBlobStorageService : IBlobStorageService
         await content.CopyToAsync(fileStream, cancellationToken);
     }
 
+    public Task DeleteAsync(string blobKey, CancellationToken cancellationToken = default)
+    {
+        var fullPath = ResolveSafePath(blobKey);
+        if (File.Exists(fullPath))
+            File.Delete(fullPath);
+
+        return Task.CompletedTask;
+    }
+
     public string GenerateSignedReadUrl(string blobKey, TimeSpan lifetime)
     {
         var expiresUnix = DateTimeOffset.UtcNow.Add(lifetime).ToUnixTimeSeconds();
