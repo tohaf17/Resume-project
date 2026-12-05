@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.DTOs.Response;
+using ResumeMaker.Application.Exceptions;
 using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Persistence;
@@ -12,7 +13,8 @@ namespace ResumeMaker.Infrastructure.Services;
 public sealed class ResumeService(
     AppDbContext dbContext,
     IPhotoCleanupService photoCleanupService,
-    IBlobStorageService blobStorageService) : IResumeService
+    IBlobStorageService blobStorageService,
+    IEntitlementService? entitlementService = null) : IResumeService
 {
     public async Task<CreateResumeResponse> CreateAsync(
         Guid userId,
@@ -43,6 +45,8 @@ public sealed class ResumeService(
         {
             throw new ArgumentException("Обраний шаблон не знайдено або він недоступний.");
         }
+
+        await EnsurePremiumTemplateAccessAsync(userId, template.IsPremium, cancellationToken);
 
         var now = DateTime.UtcNow;
 
@@ -128,14 +132,16 @@ public sealed class ResumeService(
             throw new ArgumentException("Поле content має бути валідним JSON-об'єктом.");
         }
 
-        var templateExists = await dbContext.ResumeTemplates
+        var template = await dbContext.ResumeTemplates
             .AsNoTracking()
-            .AnyAsync(t => t.Id == request.TemplateId && t.IsActive, cancellationToken);
+            .FirstOrDefaultAsync(t => t.Id == request.TemplateId && t.IsActive, cancellationToken);
 
-        if (!templateExists)
+        if (template is null)
         {
             throw new ArgumentException("Обраний шаблон не знайдено або він недоступний.");
         }
+
+        await EnsurePremiumTemplateAccessAsync(userId, template.IsPremium, cancellationToken);
 
         var resume = await dbContext.Resumes
             .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
@@ -719,6 +725,8 @@ public sealed class ResumeService(
             return null;
         }
 
+        await EnsureCustomizationAccessAsync(userId, cancellationToken);
+
         var schemaJson = await dbContext.ResumeTemplates
             .AsNoTracking()
             .Where(t => t.Id == resume.TemplateId)
@@ -755,6 +763,8 @@ public sealed class ResumeService(
         {
             return null;
         }
+
+        await EnsureCustomizationAccessAsync(userId, cancellationToken);
 
         var schemaJson = await dbContext.ResumeTemplates
             .AsNoTracking()
@@ -793,6 +803,8 @@ public sealed class ResumeService(
             return null;
         }
 
+        await EnsureCustomizationAccessAsync(userId, cancellationToken);
+
         var schemaJson = await dbContext.ResumeTemplates
             .AsNoTracking()
             .Where(t => t.Id == resume.TemplateId)
@@ -827,6 +839,20 @@ public sealed class ResumeService(
             UpdatedAt = resume.UpdatedAt,
             SavedVersionNumber = savedVersionNumber
         };
+    }
+
+    private async Task EnsurePremiumTemplateAccessAsync(Guid userId, bool isPremium, CancellationToken cancellationToken)
+    {
+        if (isPremium && entitlementService is not null &&
+            !await entitlementService.HasFeatureAsync(userId, "PREMIUM_TEMPLATE", cancellationToken))
+            throw new FeatureNotAvailableException("PREMIUM_TEMPLATE");
+    }
+
+    private async Task EnsureCustomizationAccessAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (entitlementService is not null &&
+            !await entitlementService.HasFeatureAsync(userId, "COLOR_CUSTOMIZATION", cancellationToken))
+            throw new FeatureNotAvailableException("COLOR_CUSTOMIZATION");
     }
 
     private static IReadOnlyList<string>? ParseBlocksOrder(string? rawBlocksOrder)

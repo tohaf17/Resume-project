@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Application.DTOs.Export;
+using ResumeMaker.Application.Exceptions;
 using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Persistence;
@@ -10,7 +11,8 @@ namespace ResumeMaker.Infrastructure.Services;
 public sealed class ResumeExportService(
     AppDbContext dbContext,
     IResumeExportQueue exportQueue,
-    IBlobStorageService blobStorageService) : IResumeExportService
+    IBlobStorageService blobStorageService,
+    IEntitlementService? entitlementService = null) : IResumeExportService
 {
     private static readonly TimeSpan ArtifactTtl = TimeSpan.FromHours(24);
     private static readonly TimeSpan SignedUrlTtl = TimeSpan.FromMinutes(30);
@@ -21,6 +23,10 @@ public sealed class ResumeExportService(
         ExportFormat format,
         CancellationToken cancellationToken = default)
     {
+        if (format == ExportFormat.Docx && entitlementService is not null &&
+            !await entitlementService.HasFeatureAsync(userId, "EXPORT_DOCX", cancellationToken))
+            throw new FeatureNotAvailableException("EXPORT_DOCX");
+
         var resume = await dbContext.Resumes
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);

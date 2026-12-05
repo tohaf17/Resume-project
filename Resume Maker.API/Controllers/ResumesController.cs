@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.DTOs.Response;
 using ResumeMaker.Application.Interfaces.Services;
+using ResumeMaker.Application.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Resume_Maker.Controllers;
@@ -39,6 +40,10 @@ public sealed class ResumesController(IGuestResumeService guestResumes, IResumeS
         {
             return BadRequest(new { message = ex.Message });
         }
+        catch (FeatureNotAvailableException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "FEATURE_NOT_AVAILABLE", feature = ex.FeatureCode });
+        }
         catch (DbUpdateConcurrencyException ex)
         {
             return Conflict(new { message = ex.Message });
@@ -70,6 +75,10 @@ public sealed class ResumesController(IGuestResumeService guestResumes, IResumeS
         catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (FeatureNotAvailableException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "FEATURE_NOT_AVAILABLE", feature = ex.FeatureCode });
         }
         catch (DbUpdateConcurrencyException ex)
         {
@@ -103,6 +112,10 @@ public sealed class ResumesController(IGuestResumeService guestResumes, IResumeS
         {
             return BadRequest(new { message = ex.Message });
         }
+        catch (FeatureNotAvailableException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "FEATURE_NOT_AVAILABLE", feature = ex.FeatureCode });
+        }
         catch (DbUpdateConcurrencyException ex)
         {
             return Conflict(new { message = ex.Message });
@@ -134,6 +147,10 @@ public sealed class ResumesController(IGuestResumeService guestResumes, IResumeS
         catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (FeatureNotAvailableException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "FEATURE_NOT_AVAILABLE", feature = ex.FeatureCode });
         }
         catch (DbUpdateConcurrencyException ex)
         {

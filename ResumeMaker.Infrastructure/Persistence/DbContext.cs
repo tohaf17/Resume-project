@@ -26,6 +26,12 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<ResumePhoto> ResumePhotos { get; set; }
         public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
         public DbSet<TemplateBlobCleanupOutboxItem> TemplateBlobCleanupOutbox => Set<TemplateBlobCleanupOutboxItem>();
+        public DbSet<Feature> Features => Set<Feature>();
+        public DbSet<TariffPlan> TariffPlans => Set<TariffPlan>();
+        public DbSet<TariffPlanFeature> TariffPlanFeatures => Set<TariffPlanFeature>();
+        public DbSet<Subscription> Subscriptions => Set<Subscription>();
+        public DbSet<Payment> Payments => Set<Payment>();
+        public DbSet<PaymentWebhookEvent> PaymentWebhookEvents => Set<PaymentWebhookEvent>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
