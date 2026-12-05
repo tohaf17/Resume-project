@@ -53,6 +53,7 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IEntitlementService, EntitlementService>();
             services.AddScoped<IPaymentProvider, StripePaymentProvider>();
             services.AddScoped<IPaymentService, PaymentService>();
+            services.AddScoped<IActivityLogService, ActivityLogService>();
             services.AddHostedService<SubscriptionExpirationBackgroundService>();
             return services;
         }
