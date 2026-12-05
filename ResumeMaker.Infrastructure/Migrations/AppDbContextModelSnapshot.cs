@@ -418,15 +418,35 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.Property<bool>("IsPublished")
                         .HasColumnType("bit");
 
+                    b.Property<string>("LayoutBlobKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<string>("PreviewBlobKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("PreviewImageUrl")
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RendererKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("Slug")
                         .IsRequired()
@@ -436,6 +456,9 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.Property<string>("StructureSchemaJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
@@ -454,10 +477,14 @@ namespace ResumeMaker.Infrastructure.Migrations
                             IsActive = true,
                             IsPremium = false,
                             IsPublished = true,
+                            LayoutBlobKey = "",
                             Name = "Мінімалістичний класичний",
+                            PreviewBlobKey = "",
                             PreviewImageUrl = "/images/templates/minimalist-classic.png",
+                            RendererKey = "classic-v1",
                             Slug = "minimalist-classic",
-                            StructureSchemaJson = "{\"columns\":1,\"theme\":\"light\"}"
+                            StructureSchemaJson = "{\"columns\":1,\"theme\":\"light\"}",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
                         },
                         new
                         {
@@ -468,10 +495,14 @@ namespace ResumeMaker.Infrastructure.Migrations
                             IsActive = true,
                             IsPremium = true,
                             IsPublished = true,
+                            LayoutBlobKey = "",
                             Name = "Сучасний двоколонковий",
+                            PreviewBlobKey = "",
                             PreviewImageUrl = "/images/templates/modern-two-column.png",
+                            RendererKey = "modern-two-column-v1",
                             Slug = "modern-two-column",
-                            StructureSchemaJson = "{\"columns\":2,\"theme\":\"accent-blue\"}"
+                            StructureSchemaJson = "{\"columns\":2,\"theme\":\"accent-blue\"}",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
                         });
                 });
 
@@ -642,6 +673,41 @@ namespace ResumeMaker.Infrastructure.Migrations
                     b.HasIndex("ExpiresAt");
 
                     b.ToTable("TelegramAuthRequests", (string)null);
+                });
+
+            modelBuilder.Entity("ResumeMaker.Domain.Entities.TemplateBlobCleanupOutboxItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LayoutBlobKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("PreviewBlobKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProcessedAt");
+
+                    b.ToTable("TemplateBlobCleanupOutbox", (string)null);
                 });
 
             modelBuilder.Entity("ResumeMaker.Domain.Entities.User", b =>

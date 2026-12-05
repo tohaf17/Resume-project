@@ -39,8 +39,28 @@ public sealed class ResumeTemplateConfiguration : IEntityTypeConfiguration<Resum
             .IsRequired()
             .HasMaxLength(500);
 
+        builder.Property(t => t.PreviewBlobKey)
+            .HasMaxLength(500)
+            .IsRequired();
+
+        builder.Property(t => t.LayoutBlobKey)
+            .HasMaxLength(500)
+            .IsRequired();
+
         builder.Property(t => t.StructureSchemaJson)
             .IsRequired();
+
+        builder.Property(t => t.RendererKey)
+            .IsRequired()
+            .HasMaxLength(100);
+
+        builder.Property(t => t.UpdatedAt)
+            .IsRequired();
+
+        builder.Property(t => t.RowVersion)
+            .IsRowVersion()
+            .IsConcurrencyToken()
+            .IsRequired(false);
 
         var seedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -53,11 +73,15 @@ public sealed class ResumeTemplateConfiguration : IEntityTypeConfiguration<Resum
                 Description = "Чистий одноколонковий шаблон, що ідеально проходить ATS-системи.",
                 Category = "IT & Tech",
                 PreviewImageUrl = "/images/templates/minimalist-classic.png",
+                PreviewBlobKey = "",
+                LayoutBlobKey = "",
                 StructureSchemaJson = "{\"columns\":1,\"theme\":\"light\"}",
+                RendererKey = "classic-v1",
                 IsPremium = false,
                 IsActive = true,
                 IsPublished = true,
-                CreatedAt = seedDate
+                CreatedAt = seedDate,
+                UpdatedAt = seedDate
             },
             new ResumeTemplate
             {
@@ -67,11 +91,15 @@ public sealed class ResumeTemplateConfiguration : IEntityTypeConfiguration<Resum
                 Description = "Акцентний шаблон із бічною панеллю для навичок та контактів.",
                 Category = "Design & Creative",
                 PreviewImageUrl = "/images/templates/modern-two-column.png",
+                PreviewBlobKey = "",
+                LayoutBlobKey = "",
                 StructureSchemaJson = "{\"columns\":2,\"theme\":\"accent-blue\"}",
+                RendererKey = "modern-two-column-v1",
                 IsPremium = true,
                 IsActive = true,
                 IsPublished = true,
-                CreatedAt = seedDate
+                CreatedAt = seedDate,
+                UpdatedAt = seedDate
             }
         );
     }

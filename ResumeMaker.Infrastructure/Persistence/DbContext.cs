@@ -25,6 +25,7 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<AccountDeletionRequest> AccountDeletionRequests => Set<AccountDeletionRequest>();
         public DbSet<ResumePhoto> ResumePhotos { get; set; }
         public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
+        public DbSet<TemplateBlobCleanupOutboxItem> TemplateBlobCleanupOutbox => Set<TemplateBlobCleanupOutboxItem>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
