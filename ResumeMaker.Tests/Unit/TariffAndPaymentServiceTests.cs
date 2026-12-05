@@ -91,6 +91,24 @@ public sealed class TariffAndPaymentServiceTests : IDisposable
         Assert.Single(_dbContext.Subscriptions);
     }
 
+    [Fact]
+    public async Task Checkout_RetriesTheSamePendingPaymentAfterProviderFailure()
+    {
+        var plan = await CreatePlanAsync();
+        _provider.FailNext = true;
+
+        var failed = await _paymentService.CreateCheckoutAsync(
+            _userId, new CreateCheckoutRequest(plan.Id), "retry-key");
+        var retried = await _paymentService.CreateCheckoutAsync(
+            _userId, new CreateCheckoutRequest(plan.Id), "retry-key");
+
+        Assert.Null(failed.Response);
+        Assert.NotNull(retried.Response);
+        Assert.Equal("provider unavailable", failed.Error);
+        Assert.Single(_dbContext.Payments);
+        Assert.Equal(2, _provider.Calls);
+    }
+
     private async Task<TariffPlan> CreatePlanAsync()
     {
         var feature = await _dbContext.Features.FirstAsync();
@@ -105,10 +123,16 @@ public sealed class TariffAndPaymentServiceTests : IDisposable
     private sealed class FakePaymentProvider : IPaymentProvider
     {
         public int Calls { get; private set; }
+        public bool FailNext { get; set; }
 
         public Task<PaymentCheckoutSession> CreateCheckoutSessionAsync(Guid paymentId, Guid tariffPlanId, string tariffName, decimal amount, string currency, int durationDays, string idempotencyKey, CancellationToken cancellationToken = default)
         {
             Calls++;
+            if (FailNext)
+            {
+                FailNext = false;
+                throw new PaymentProviderUnavailableException("provider unavailable");
+            }
             return Task.FromResult(new PaymentCheckoutSession("cs_test_1", "https://checkout.stripe.test/cs_test_1", "pi_test_1"));
         }
     }
