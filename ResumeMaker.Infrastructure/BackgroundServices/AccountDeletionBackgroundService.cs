@@ -52,7 +52,9 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                 .Where(r =>
                     r.Status == AccountDeletionStatus.DeletionScheduled ||
                     (r.Status == AccountDeletionStatus.Failed &&
-                     (r.NextAttemptAt == null || r.NextAttemptAt <= DateTime.UtcNow)))
+                     (r.NextAttemptAt == null || r.NextAttemptAt <= DateTime.UtcNow)) ||
+                    (r.Status == AccountDeletionStatus.InProgress &&
+                     r.NextAttemptAt != null && r.NextAttemptAt <= DateTime.UtcNow))
                 .OrderBy(r => r.RequestedAt)
                 .Take(10)
                 .ToListAsync(cancellationToken);
@@ -61,7 +63,7 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
             {
                 request.Status = AccountDeletionStatus.InProgress;
                 request.AttemptCount += 1;
-                request.NextAttemptAt = null;
+                request.NextAttemptAt = DateTime.UtcNow.AddMinutes(5);
                 await dbContext.SaveChangesAsync(cancellationToken);
 
                 try
@@ -193,6 +195,7 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
 
                     request.Status = AccountDeletionStatus.Completed;
                     request.CompletedAt = DateTime.UtcNow;
+                    request.NextAttemptAt = null;
 
                     await dbContext.SaveChangesAsync(cancellationToken);
                     await tx.CommitAsync(cancellationToken);
