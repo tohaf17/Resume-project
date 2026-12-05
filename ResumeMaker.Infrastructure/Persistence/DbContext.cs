@@ -1,5 +1,4 @@
-﻿//added
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Persistence.Configurations;
 using System;
@@ -16,8 +15,6 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<User> Users { get; set; }
         public DbSet<RefreshToken> RefreshTokens { get; set; }
         public DbSet<TelegramAuthRequest> TelegramAuthRequests { get; set; }
-
-        //added by member 1
         public DbSet<StaticPage> StaticPages { get; set; }
         public DbSet<GuestResumeDraft> GuestResumeDrafts { get; set; }
         public DbSet<Resume> Resumes { get; set; }
@@ -25,8 +22,7 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<ResumeTemplate> ResumeTemplates { get; set; }
         public DbSet<RegistrationPromptEvent> RegistrationPromptEvents { get; set; }
         public DbSet<PhotoCleanupOutboxItem> PhotoCleanupOutbox { get; set; }
-        //.
-
+        public DbSet<AccountDeletionRequest> AccountDeletionRequests => Set<AccountDeletionRequest>();
         public DbSet<ResumePhoto> ResumePhotos { get; set; }
         public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
 

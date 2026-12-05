@@ -1,0 +1,113 @@
+﻿using Microsoft.EntityFrameworkCore;
+using ResumeMaker.Application.DTOs.Request;
+using ResumeMaker.Application.DTOs.Responses;
+using ResumeMaker.Application.Interfaces.Services;
+using ResumeMaker.Domain.Entities;
+using ResumeMaker.Domain.Enums;
+using ResumeMaker.Infrastructure.Persistence; 
+
+namespace ResumeMaker.Infrastructure.Services
+{
+    public class AccountDeletionService : IAccountDeletionService
+    {
+        public const string RequiredPhrase = "ВИДАЛИТИ АКАУНТ";
+
+        private readonly AppDbContext _dbContext;
+        private readonly TimeProvider _timeProvider;
+
+        public AccountDeletionService(AppDbContext dbContext, TimeProvider? timeProvider = null)
+        {
+            _dbContext = dbContext;
+            _timeProvider = timeProvider ?? TimeProvider.System;
+        }
+
+        public async Task<(AccountDeletionStatusResponse? Response, string? Error)> ScheduleDeletionAsync(
+            Guid userId,
+            DeleteAccountRequest? request,
+            CancellationToken cancellationToken = default)
+        {
+            if (request is null ||
+                !string.Equals(request.ConfirmationPhrase?.Trim(), RequiredPhrase, StringComparison.Ordinal))
+            {
+                return (null, $"Невірна фраза підтвердження. Очікується: «{RequiredPhrase}».");
+            }
+
+            var activeRequest = await _dbContext.AccountDeletionRequests
+                .AsNoTracking()
+                .Where(r => r.UserId == userId &&
+                            (r.Status == AccountDeletionStatus.DeletionScheduled ||
+                             r.Status == AccountDeletionStatus.InProgress))
+                .OrderByDescending(r => r.RequestedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (activeRequest is not null)
+            {
+                return (MapToResponse(activeRequest), null);
+            }
+
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            var user = await _dbContext.Users
+                .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+
+            if (user is null)
+                return (null, "Користувача не знайдено.");
+
+            // Блокуємо створення нових записів для акаунта
+            user.IsDeletionScheduled = true;
+
+            // Миттєво прибираємо публічні посилання користувача
+            var userResumes = await _dbContext.Resumes
+                .Where(r => r.UserId == userId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var resume in userResumes)
+            {
+                resume.PublicSlug = null;
+                resume.PublishedVersionId = null;
+            }
+
+            // Відкликаємо всі refresh-токени користувача
+            var activeTokens = await _dbContext.RefreshTokens
+                .Where(t => t.UserId == userId && t.RevokedAt == null)
+                .ToListAsync(cancellationToken);
+
+            foreach (var token in activeTokens)
+            {
+                token.RevokedAt = utcNow;
+            }
+
+            // Створюємо заявку на фонове видалення
+            var deletionRequest = new AccountDeletionRequest
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Status = AccountDeletionStatus.DeletionScheduled,
+                RequestedAt = utcNow
+            };
+
+            _dbContext.AccountDeletionRequests.Add(deletionRequest);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return (MapToResponse(deletionRequest), null);
+        }
+
+        public async Task<AccountDeletionStatusResponse?> GetStatusByRequestIdAsync(
+            Guid userId,
+            Guid requestId,
+            CancellationToken cancellationToken = default)
+        {
+            var entity = await _dbContext.AccountDeletionRequests
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == requestId && r.UserId == userId, cancellationToken);
+
+            return entity is null ? null : MapToResponse(entity);
+        }
+
+        private static AccountDeletionStatusResponse MapToResponse(AccountDeletionRequest entity) =>
+            new(entity.Id, entity.Status.ToString(), entity.RequestedAt, entity.CompletedAt);
+    }
+}

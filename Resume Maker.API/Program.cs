@@ -6,8 +6,10 @@ using ResumeMaker.Application.Options;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Domain.Enums;
 using ResumeMaker.Infrastructure;
+using ResumeMaker.Infrastructure.BackgroundServices;
 using ResumeMaker.Infrastructure.Persistence;
 using ResumeMaker.Infrastructure.Services;
+using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 
@@ -15,10 +17,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddOutputCache(options => options.AddPolicy("public-content", policy =>
     policy.Expire(TimeSpan.FromMinutes(5)).Tag("public-content")));
-//конфігурація підключення до бази даних
+
+// Конфігурація підключення до бази даних
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IResumeService, ResumeService>();
-//
+
 builder.Services.Configure<JwtOptions>(
     builder.Configuration.GetSection(JwtOptions.SectionName));
 
@@ -28,6 +31,7 @@ var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOption
 if (string.IsNullOrWhiteSpace(jwt.Key) || jwt.Key.Length < 32)
     throw new InvalidOperationException(
         "Jwt:Key is not set. Run: dotnet user-secrets set \"Jwt:Key\" \"<key>\"");
+
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -48,6 +52,9 @@ builder.Services
         {
             OnTokenValidated = async context =>
             {
+                if (context.Request.Path.StartsWithSegments("/api/account/deletion"))
+                    return;
+
                 var sidClaim = context.Principal?.FindFirst("sid")?.Value;
                 if (string.IsNullOrWhiteSpace(sidClaim) || !Guid.TryParse(sidClaim, out var sessionId))
                     return;
@@ -67,9 +74,13 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("ReadAccountDeletionStatus", policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireClaim(ClaimTypes.NameIdentifier));
+});
 
-//added by member 1
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("PublicApiPolicy", policy =>
@@ -80,7 +91,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-//конфігурація Rate Limiter
+// Конфігурація Rate Limiter
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -94,7 +105,6 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0
             }));
 
-    // Політика "ip-limit": максимум 5 запитів за 1 хвилину з однієї IP-адреси
     options.AddPolicy("ip-limit", httpContext =>
     {
         var ipAddress = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -103,19 +113,22 @@ builder.Services.AddRateLimiter(options =>
             partitionKey: ipAddress,
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 5, // Максимум запитів
-                Window = TimeSpan.FromMinutes(1), // Вікно часу
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0 // 0 = одразу відхиляти зайві запити без черги
+                QueueLimit = 0
             });
     });
 });
-//конфігурація TelegramBotOptions
+
+// Конфігурація TelegramBotOptions та сервісів видалення акаунта
 builder.Services.Configure<TelegramBotOptions>(
     builder.Configuration.GetSection(TelegramBotOptions.SectionName));
 
-var app = builder.Build();
+builder.Services.AddScoped<IAccountDeletionService, AccountDeletionService>();
+builder.Services.AddHostedService<AccountDeletionBackgroundService>();
 
+var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
@@ -140,16 +153,50 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-
 // Configure the HTTP request pipeline.
-
 app.UseHttpsRedirection();
 app.UseCors("PublicApiPolicy");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Блокування створення та зміни записів для акаунтів, запланованих до видалення
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true &&
+        !HttpMethods.IsGet(context.Request.Method) &&
+        !HttpMethods.IsHead(context.Request.Method) &&
+        !HttpMethods.IsOptions(context.Request.Method))
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+
+        // Пропускаємо повторний ідемпотентний DELETE /api/account (поверне існуючий requestId)
+        if (!path.Equals("/api/account", StringComparison.OrdinalIgnoreCase))
+        {
+            var userIdClaim = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (Guid.TryParse(userIdClaim, out var userId))
+            {
+                var dbContext = context.RequestServices.GetRequiredService<AppDbContext>();
+                var isDeletionScheduled = await dbContext.Users
+                    .AsNoTracking()
+                    .AnyAsync(u => u.Id == userId && u.IsDeletionScheduled, context.RequestAborted);
+
+                if (isDeletionScheduled)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await context.Response.WriteAsJsonAsync(new
+                    {
+                        message = "Акаунт заплановано до видалення. Створення та зміна записів заблоковані."
+                    });
+                    return;
+                }
+            }
+        }
+    }
+
+    await next();
+});
+
 app.UseOutputCache();
-
 app.MapControllers();
-
 app.Run();
