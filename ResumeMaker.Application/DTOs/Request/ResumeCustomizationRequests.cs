@@ -18,3 +18,8 @@ public sealed record UpdateResumeBlocksOrderRequest
 {
     public List<string>? BlocksOrder { get; init; }
 }
+
+public sealed record UpdateResumeLanguageRequest
+{
+    public string? Language { get; init; }
+}

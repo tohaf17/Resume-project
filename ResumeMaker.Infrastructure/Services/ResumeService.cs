@@ -847,4 +847,41 @@ public sealed class ResumeService(
                 .ToList();
         }
     }
+
+    public async Task<ResumeDetailsResponse?> UpdateLanguageAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeLanguageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            throw new ArgumentException("Тіло запиту не може бути порожнім.");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return null;
+        }
+
+        var schemaJson = await dbContext.ResumeTemplates
+            .AsNoTracking()
+            .Where(t => t.Id == resume.TemplateId)
+            .Select(t => t.StructureSchemaJson)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var normalizedLanguage = ResumeCustomizationValidator.ValidateAndNormalizeLanguage(
+            request.Language,
+            schemaJson);
+
+        resume.Language = normalizedLanguage;
+        resume.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapToDetailsResponse(resume);
+    }
 }

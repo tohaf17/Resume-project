@@ -41,6 +41,13 @@ public static partial class ResumeCustomizationValidator
         "personalInfo"
     ];
 
+    public static readonly IReadOnlyList<string> SupportedLanguages =
+    [
+        "uk",
+        "en",
+        "pl"
+    ];
+
     public static string ValidateAndNormalizeColor(string? colorScheme, string? structureSchemaJson)
     {
         if (string.IsNullOrWhiteSpace(colorScheme))
@@ -197,5 +204,32 @@ public static partial class ResumeCustomizationValidator
         }
 
         return null;
+    }
+
+    public static string ValidateAndNormalizeLanguage(string? language, string? structureSchemaJson)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            throw new ArgumentException("Код мови (language) не може бути порожнім.");
+        }
+
+        var normalized = language.Trim().ToLowerInvariant();
+
+        var schemaLanguages = ReadStringArrayFromSchema(structureSchemaJson, "allowedLanguages");
+        var effectiveAllowedLanguages = schemaLanguages is { Count: > 0 }
+            ? schemaLanguages
+                .Select(l => l.Trim().ToLowerInvariant())
+                .Where(l => SupportedLanguages.Contains(l, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList()
+            : SupportedLanguages;
+
+        if (!effectiveAllowedLanguages.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
+                $"Непідтримуваний код мови '{language.Trim()}'. Доступні мови: {string.Join(", ", effectiveAllowedLanguages)}.");
+        }
+
+        return normalized;
     }
 }

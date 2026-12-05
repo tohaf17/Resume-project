@@ -82,4 +82,10 @@ public interface IResumeService
         Guid resumeId,
         UpdateResumeBlocksOrderRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<ResumeDetailsResponse?> UpdateLanguageAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeLanguageRequest request,
+        CancellationToken cancellationToken = default);
 }
