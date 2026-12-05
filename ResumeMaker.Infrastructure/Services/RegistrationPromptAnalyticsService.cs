@@ -6,6 +6,7 @@ using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.DTOs.Responses;
 using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
+using ResumeMaker.Domain.Enums;
 using ResumeMaker.Infrastructure.Persistence;
 
 namespace ResumeMaker.Infrastructure.Services;
@@ -13,10 +14,12 @@ namespace ResumeMaker.Infrastructure.Services;
 public sealed class RegistrationPromptAnalyticsService : IRegistrationPromptAnalyticsService
 {
     private readonly AppDbContext _dbContext;
+    private readonly IActivityLogService _activityLogService;
 
-    public RegistrationPromptAnalyticsService(AppDbContext dbContext)
+    public RegistrationPromptAnalyticsService(AppDbContext dbContext, IActivityLogService activityLogService)
     {
         _dbContext = dbContext;
+        _activityLogService = activityLogService;
     }
 
     public async Task<(TrackRegistrationPromptResponse? Response, string? Error)> TrackAsync(
@@ -45,6 +48,18 @@ public sealed class RegistrationPromptAnalyticsService : IRegistrationPromptAnal
 
         _dbContext.RegistrationPromptEvents.Add(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (request.EventType == RegistrationPromptEventType.Shown)
+        {
+            await _activityLogService.PublishAsync(
+                "RegistrationPromptShown", null, null,
+                new Dictionary<string, string?>
+                {
+                    ["sourcePage"] = entity.SourcePage,
+                    ["trigger"] = entity.AnonymousSessionId is null ? null : "5min_active"
+                },
+                eventId: entity.Id,
+                cancellationToken: cancellationToken);
+        }
 
         return (new TrackRegistrationPromptResponse(entity.Id, entity.CreatedAt), null);
     }
