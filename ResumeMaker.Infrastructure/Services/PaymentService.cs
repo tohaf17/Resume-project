@@ -18,7 +18,8 @@ public sealed class PaymentService(
     IPaymentProvider paymentProvider,
     IEntitlementService entitlementService,
     IOptions<StripeOptions> stripeOptions,
-    TimeProvider timeProvider) : IPaymentService
+    TimeProvider timeProvider,
+    IActivityLogService? activityLogService = null) : IPaymentService
 {
     private readonly StripeOptions _stripeOptions = stripeOptions.Value;
 
@@ -223,6 +224,20 @@ public sealed class PaymentService(
             payment.UpdatedAt = now;
             var user = await dbContext.Users.FirstOrDefaultAsync(u => u.Id == payment.UserId, cancellationToken);
             if (user is not null) user.TariffPlanId = payment.TariffPlanId;
+            if (activityLogService is not null)
+            {
+                await activityLogService.PublishAsync(
+                    "PaymentReceived", payment.UserId, "User",
+                    new Dictionary<string, string?>
+                    {
+                        ["status"] = payment.Status.ToString(),
+                        ["tariffPlanId"] = payment.TariffPlanId.ToString(),
+                        ["amount"] = payment.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["currency"] = payment.Currency
+                    },
+                    eventId: payment.Id,
+                    cancellationToken: cancellationToken);
+            }
         }
 
         receivedEvent.Status = PaymentWebhookStatus.Processed;
