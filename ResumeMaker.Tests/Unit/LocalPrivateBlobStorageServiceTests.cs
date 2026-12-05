@@ -115,6 +115,19 @@ public sealed class LocalPrivateBlobStorageServiceTests : IDisposable
             _storage.UploadAsync("../../outside-folder/evil.png", stream, "image/png"));
     }
 
+    [Fact]
+    public async Task DeleteAsync_WhenBlobExists_RemovesItAndTreatsMissingBlobAsSuccess()
+    {
+        var blobKey = "exports/test-id/resume.pdf";
+        await using var input = new MemoryStream([1, 2, 3]);
+
+        await _storage.UploadAsync(blobKey, input, "application/pdf");
+        await _storage.DeleteAsync(blobKey);
+
+        Assert.Null(await _storage.OpenReadAsync(blobKey));
+        await _storage.DeleteAsync(blobKey);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

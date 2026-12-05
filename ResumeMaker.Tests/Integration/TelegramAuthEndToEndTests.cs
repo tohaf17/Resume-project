@@ -119,8 +119,9 @@ namespace ResumeMaker.Tests.Integration
 
         private sealed class StubJwtTokenGenerator : IJwtTokenGenerator
         {
-            public string GenerateAccessToken(User user)
+            public string GenerateAccessToken(User user, Guid? sessionId = null)
             {
+
                 return $"test-access-token-{user.Id}";
             }
 

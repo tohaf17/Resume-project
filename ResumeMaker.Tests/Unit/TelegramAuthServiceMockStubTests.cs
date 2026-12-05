@@ -115,7 +115,7 @@ public class TelegramAuthServiceMockStubTests
             .ReturnsAsync((User?)null);
 
         _jwtGeneratorMock
-            .Setup(g => g.GenerateAccessToken(It.IsAny<User>()))
+            .Setup(g => g.GenerateAccessToken(It.IsAny<User>(), It.IsAny<Guid?>()))
             .Returns("jwt-access-token");
 
         _jwtGeneratorMock
@@ -144,9 +144,11 @@ public class TelegramAuthServiceMockStubTests
             Times.Once);
 
         _jwtGeneratorMock.Verify(
-            g => g.GenerateAccessToken(It.Is<User>(u =>
-                u.TelegramUserId == chatId &&
-                u.Role == UserRole.User)),
+            g => g.GenerateAccessToken(
+                It.Is<User>(u =>
+                    u.TelegramUserId == chatId &&
+                    u.Role == UserRole.User),
+                It.Is<Guid?>(sid => sid.HasValue && sid.Value != Guid.Empty)),
             Times.Once);
 
         _userRepoMock.Verify(
@@ -264,7 +266,7 @@ public class TelegramAuthServiceMockStubTests
             .ReturnsAsync(true);
 
         _jwtGeneratorMock
-            .Setup(g => g.GenerateAccessToken(user))
+            .Setup(g => g.GenerateAccessToken(user, It.IsAny<Guid?>()))
             .Returns("new-access-token");
 
         _jwtGeneratorMock

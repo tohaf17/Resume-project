@@ -104,6 +104,9 @@ public sealed class ResumesEpic2ControllerTests
 
     private sealed class StubBlobStorageService : IBlobStorageService
     {
+        public Task DeleteAsync(string blobKey, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
         public Task UploadAsync(string blobKey, Stream content, string contentType, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
 
