@@ -151,6 +151,34 @@ public sealed class ResumesEpic2ControllerTests
 
         public Task<PublicResumeResponse?> GetPublicBySlugAsync(string slug, CancellationToken cancellationToken = default)
             => Task.FromResult(PublicResponse);
+
+        public Task<ResumeDetailsResponse?> UpdateColorAsync(
+            Guid userId,
+            Guid resumeId,
+            UpdateResumeColorRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<ResumeDetailsResponse?>(null);
+
+        public Task<ResumeDetailsResponse?> UpdateFontAsync(
+            Guid userId,
+            Guid resumeId,
+            UpdateResumeFontRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<ResumeDetailsResponse?>(null);
+
+        public Task<ResumeDetailsResponse?> UpdateBlocksOrderAsync(
+            Guid userId,
+            Guid resumeId,
+            UpdateResumeBlocksOrderRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<ResumeDetailsResponse?>(null);
+
+        public Task<ResumeDetailsResponse?> UpdateLanguageAsync(
+            Guid userId,
+            Guid resumeId,
+            UpdateResumeLanguageRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<ResumeDetailsResponse?>(null);
     }
 
     [Fact]
