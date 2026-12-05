@@ -96,32 +96,9 @@ public sealed class ResumeService(
     {
         var resume = await dbContext.Resumes
             .AsNoTracking()
-            .Where(r => r.Id == resumeId && r.UserId == userId)
-            .Select(r => new
-            {
-                r.Id,
-                r.Title,
-                r.TemplateId,
-                r.Status,
-                r.ContentJson,
-                r.UpdatedAt
-            })
-            .FirstOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
 
-        if (resume is null)
-        {
-            return null;
-        }
-
-        return new ResumeDetailsResponse
-        {
-            Id = resume.Id,
-            Title = resume.Title,
-            TemplateId = resume.TemplateId,
-            Status = resume.Status,
-            Content = ParseJsonOrEmpty(resume.ContentJson),
-            UpdatedAt = resume.UpdatedAt
-        };
+        return resume is null ? null : MapToDetailsResponse(resume);
     }
 
     public async Task<ResumeDetailsResponse?> UpdateAsync(
@@ -218,16 +195,7 @@ public sealed class ResumeService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return new ResumeDetailsResponse
-        {
-            Id = resume.Id,
-            Title = resume.Title,
-            TemplateId = resume.TemplateId,
-            Status = resume.Status,
-            Content = ParseJsonOrEmpty(resume.ContentJson),
-            UpdatedAt = resume.UpdatedAt,
-            SavedVersionNumber = savedVersionNumber
-        };
+        return MapToDetailsResponse(resume, savedVersionNumber);
     }
 
     public async Task<bool> AutosaveAsync(
@@ -423,7 +391,6 @@ public sealed class ResumeService(
         return doc.RootElement.Clone();
     }
 
-    // US7E2
     public async Task<UploadResumePhotoResponse?> UploadPhotoAsync(
         Guid userId,
         Guid resumeId,
@@ -523,7 +490,6 @@ public sealed class ResumeService(
         };
     }
 
-    // US8E2
     public async Task<IReadOnlyList<ResumeVersionItemResponse>?> GetVersionsAsync(
         Guid userId,
         Guid resumeId,
@@ -548,7 +514,6 @@ public sealed class ResumeService(
             .ToListAsync(cancellationToken);
     }
 
-    // US9E2
     public async Task<ResumeDetailsResponse?> RestoreVersionAsync(
         Guid userId,
         Guid resumeId,
@@ -589,18 +554,9 @@ public sealed class ResumeService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return new ResumeDetailsResponse
-        {
-            Id = resume.Id,
-            Title = resume.Title,
-            TemplateId = resume.TemplateId,
-            Status = resume.Status,
-            Content = ParseJsonOrEmpty(resume.ContentJson),
-            UpdatedAt = resume.UpdatedAt
-        };
+        return MapToDetailsResponse(resume);
     }
 
-    // US10E2
     public async Task<PublishResumeResponse?> PublishAsync(
         Guid userId,
         Guid resumeId,
@@ -662,7 +618,6 @@ public sealed class ResumeService(
         };
     }
 
-    // US11E2
     public async Task<PublicResumeResponse?> GetPublicBySlugAsync(
         string slug,
         CancellationToken cancellationToken = default)
@@ -743,5 +698,190 @@ public sealed class ResumeService(
         }
 
         throw new InvalidOperationException("Не вдалося згенерувати унікальний публічний slug.");
+    }
+
+    public async Task<ResumeDetailsResponse?> UpdateColorAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeColorRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            throw new ArgumentException("Тіло запиту не може бути порожнім.");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return null;
+        }
+
+        var schemaJson = await dbContext.ResumeTemplates
+            .AsNoTracking()
+            .Where(t => t.Id == resume.TemplateId)
+            .Select(t => t.StructureSchemaJson)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var normalizedColor = ResumeCustomizationValidator.ValidateAndNormalizeColor(
+            request.ColorScheme,
+            schemaJson);
+
+        resume.ColorScheme = normalizedColor;
+        resume.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapToDetailsResponse(resume);
+    }
+
+    public async Task<ResumeDetailsResponse?> UpdateFontAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeFontRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            throw new ArgumentException("Тіло запиту не може бути порожнім.");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return null;
+        }
+
+        var schemaJson = await dbContext.ResumeTemplates
+            .AsNoTracking()
+            .Where(t => t.Id == resume.TemplateId)
+            .Select(t => t.StructureSchemaJson)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var normalizedFont = ResumeCustomizationValidator.ValidateAndNormalizeFont(
+            request.FontFamily,
+            schemaJson);
+
+        resume.FontFamily = normalizedFont;
+        resume.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapToDetailsResponse(resume);
+    }
+
+    public async Task<ResumeDetailsResponse?> UpdateBlocksOrderAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeBlocksOrderRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            throw new ArgumentException("Тіло запиту не може бути порожнім.");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return null;
+        }
+
+        var schemaJson = await dbContext.ResumeTemplates
+            .AsNoTracking()
+            .Where(t => t.Id == resume.TemplateId)
+            .Select(t => t.StructureSchemaJson)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var normalizedBlocks = ResumeCustomizationValidator.ValidateAndNormalizeBlocksOrder(
+            request.BlocksOrder,
+            schemaJson);
+
+        resume.BlocksOrder = JsonSerializer.Serialize(normalizedBlocks);
+        resume.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapToDetailsResponse(resume);
+    }
+
+    private static ResumeDetailsResponse MapToDetailsResponse(Resume resume, int? savedVersionNumber = null)
+    {
+        return new ResumeDetailsResponse
+        {
+            Id = resume.Id,
+            Title = resume.Title,
+            TemplateId = resume.TemplateId,
+            Status = resume.Status,
+            Content = ParseJsonOrEmpty(resume.ContentJson),
+            ColorScheme = resume.ColorScheme,
+            FontFamily = resume.FontFamily,
+            Language = resume.Language,
+            BlocksOrder = ParseBlocksOrder(resume.BlocksOrder),
+            UpdatedAt = resume.UpdatedAt,
+            SavedVersionNumber = savedVersionNumber
+        };
+    }
+
+    private static IReadOnlyList<string>? ParseBlocksOrder(string? rawBlocksOrder)
+    {
+        if (string.IsNullOrWhiteSpace(rawBlocksOrder))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(rawBlocksOrder);
+        }
+        catch (JsonException)
+        {
+            return rawBlocksOrder
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+        }
+    }
+
+    public async Task<ResumeDetailsResponse?> UpdateLanguageAsync(
+        Guid userId,
+        Guid resumeId,
+        UpdateResumeLanguageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            throw new ArgumentException("Тіло запиту не може бути порожнім.");
+        }
+
+        var resume = await dbContext.Resumes
+            .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
+
+        if (resume is null)
+        {
+            return null;
+        }
+
+        var schemaJson = await dbContext.ResumeTemplates
+            .AsNoTracking()
+            .Where(t => t.Id == resume.TemplateId)
+            .Select(t => t.StructureSchemaJson)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var normalizedLanguage = ResumeCustomizationValidator.ValidateAndNormalizeLanguage(
+            request.Language,
+            schemaJson);
+
+        resume.Language = normalizedLanguage;
+        resume.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapToDetailsResponse(resume);
     }
 }

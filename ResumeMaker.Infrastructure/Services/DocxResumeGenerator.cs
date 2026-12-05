@@ -37,7 +37,7 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
 
         var fontFamily = ResolveFontFamily(snapshot.FontFamily);
         var accentHex = ResolveAccentColorHex(snapshot.ColorScheme);
-        var isUkrainian = string.Equals(snapshot.Language, "uk", StringComparison.OrdinalIgnoreCase);
+        var language = ResolveLanguage(snapshot.Language);
 
         using var outputStream = new MemoryStream();
 
@@ -58,7 +58,7 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
             }
 
             var titleText = string.IsNullOrWhiteSpace(snapshot.Title)
-                ? (isUkrainian ? "Резюме" : "Resume")
+                ? (language switch { "en" => "Resume", "pl" => "CV", _ => "Резюме" })
                 : snapshot.Title.Trim();
 
             body.AppendChild(CreateStyledParagraph(
@@ -69,7 +69,7 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
                 bold: true,
                 spaceAfterTwips: "160"));
 
-            RenderContentSections(body, snapshot.ContentJson, snapshot.BlocksOrder, fontFamily, accentHex, isUkrainian);
+            RenderContentSections(body, snapshot.ContentJson, snapshot.BlocksOrder, fontFamily, accentHex, language);
 
             mainPart.Document.Save();
         }
@@ -95,7 +95,7 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
         string? blocksOrderRaw,
         string fontFamily,
         string accentHex,
-        bool isUkrainian)
+        string language)
     {
         if (string.IsNullOrWhiteSpace(contentJson))
             return;
@@ -132,7 +132,7 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
             {
                 if (properties.TryGetValue(key, out var prop) && !IsEmptyValue(prop.Value))
                 {
-                    AppendSection(body, prop.Name, prop.Value, fontFamily, accentHex, isUkrainian);
+                    AppendSection(body, prop.Name, prop.Value, fontFamily, accentHex, language);
                     renderedKeys.Add(prop.Name);
                 }
             }
@@ -142,7 +142,7 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
                 if (renderedKeys.Contains(prop.Name) || IsEmptyValue(prop.Value))
                     continue;
 
-                AppendSection(body, prop.Name, prop.Value, fontFamily, accentHex, isUkrainian);
+                AppendSection(body, prop.Name, prop.Value, fontFamily, accentHex, language);
             }
         }
     }
@@ -153,9 +153,9 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
         JsonElement value,
         string fontFamily,
         string accentHex,
-        bool isUkrainian)
+        string language)
     {
-        var sectionTitle = LocalizeSectionTitle(rawKey, isUkrainian);
+        var sectionTitle = LocalizeSectionTitle(rawKey, language);
 
         var heading = CreateStyledParagraph(
             text: sectionTitle.ToUpperInvariant(),
@@ -496,21 +496,55 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
         };
     }
 
-    private static string LocalizeSectionTitle(string key, bool isUkrainian)
-    {
-        return key.Trim().ToLowerInvariant() switch
+    private static string ResolveLanguage(string? language) =>
+        language?.Trim().ToLowerInvariant() switch
         {
-            "personalinfo" or "contacts" or "contact" => isUkrainian ? "Контакти" : "Contacts",
-            "summary" or "about" => isUkrainian ? "Про себе" : "Summary",
-            "experience" or "workexperience" => isUkrainian ? "Досвід роботи" : "Experience",
-            "education" => isUkrainian ? "Освіта" : "Education",
-            "skills" => isUkrainian ? "Навички" : "Skills",
-            "projects" => isUkrainian ? "Проєкти" : "Projects",
-            "languages" => isUkrainian ? "Мови" : "Languages",
-            "certifications" or "certificates" => isUkrainian ? "Сертифікати" : "Certifications",
-            _ => SplitCamelCase(key)
+            "en" => "en",
+            "pl" => "pl",
+            _ => "uk"
         };
-    }
+
+    private static string LocalizeSectionTitle(string rawKey, string language) =>
+        (rawKey.Trim().ToLowerInvariant(), language) switch
+        {
+            ("personalinfo" or "personal" or "basics", "en") => "Personal Info",
+            ("personalinfo" or "personal" or "basics", "pl") => "Dane osobowe",
+            ("personalinfo" or "personal" or "basics", _) => "Особиста інформація",
+
+            ("summary" or "about" or "objective", "en") => "Summary",
+            ("summary" or "about" or "objective", "pl") => "Podsumowanie",
+            ("summary" or "about" or "objective", _) => "Про себе",
+
+            ("experience" or "workexperience" or "work", "en") => "Experience",
+            ("experience" or "workexperience" or "work", "pl") => "Doświadczenie",
+            ("experience" or "workexperience" or "work", _) => "Досвід роботи",
+
+            ("education", "en") => "Education",
+            ("education", "pl") => "Wykształcenie",
+            ("education", _) => "Освіта",
+
+            ("skills", "en") => "Skills",
+            ("skills", "pl") => "Umiejętności",
+            ("skills", _) => "Навички",
+
+            ("languages", "en") => "Languages",
+            ("languages", "pl") => "Języki",
+            ("languages", _) => "Мови",
+
+            ("projects", "en") => "Projects",
+            ("projects", "pl") => "Projekty",
+            ("projects", _) => "Проєкти",
+
+            ("certifications" or "courses", "en") => "Certifications",
+            ("certifications" or "courses", "pl") => "Certyfikaty",
+            ("certifications" or "courses", _) => "Сертифікати",
+
+            ("additionalinfo" or "additional", "en") => "Additional Information",
+            ("additionalinfo" or "additional", "pl") => "Dodatkowe informacje",
+            ("additionalinfo" or "additional", _) => "Додаткова інформація",
+
+            _ => rawKey
+        };
 
     private static string SplitCamelCase(string input)
     {

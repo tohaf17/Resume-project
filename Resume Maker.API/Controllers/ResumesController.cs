@@ -13,6 +13,134 @@ namespace Resume_Maker.Controllers;
 [Route("api/resumes")]
 public sealed class ResumesController(IGuestResumeService guestResumes, IResumeService resumeService, IBlobStorageService blobStorageService) : ControllerBase
 {
+    [HttpPatch("{id:guid}/customization/language")]
+    [ProducesResponseType(typeof(ResumeDetailsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateLanguage(
+        Guid id,
+        [FromBody] UpdateResumeLanguageRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var result = await resumeService.UpdateLanguageAsync(userId, id, request, cancellationToken);
+            if (result is null)
+                return NotFound(new { message = "Резюме не знайдено." });
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
+    [HttpPatch("{id:guid}/customization/color")]
+    [ProducesResponseType(typeof(ResumeDetailsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateColor(
+        Guid id,
+        [FromBody] UpdateResumeColorRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var result = await resumeService.UpdateColorAsync(userId, id, request, cancellationToken);
+            if (result is null)
+                return NotFound(new { message = "Резюме не знайдено." });
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
+    [HttpPatch("{id:guid}/customization/font")]
+    [ProducesResponseType(typeof(ResumeDetailsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateFont(
+        Guid id,
+        [FromBody] UpdateResumeFontRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var result = await resumeService.UpdateFontAsync(userId, id, request, cancellationToken);
+            if (result is null)
+                return NotFound(new { message = "Резюме не знайдено." });
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
+    [HttpPatch("{id:guid}/customization/blocks-order")]
+    [ProducesResponseType(typeof(ResumeDetailsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateBlocksOrder(
+        Guid id,
+        [FromBody] UpdateResumeBlocksOrderRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
+            return Unauthorized();
+
+        try
+        {
+            var result = await resumeService.UpdateBlocksOrderAsync(userId, id, request, cancellationToken);
+            if (result is null)
+                return NotFound(new { message = "Резюме не знайдено." });
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

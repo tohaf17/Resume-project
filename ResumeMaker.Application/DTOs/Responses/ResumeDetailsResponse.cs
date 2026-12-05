@@ -10,6 +10,10 @@ public sealed record ResumeDetailsResponse
     public Guid TemplateId { get; init; }
     public string Status { get; init; } = string.Empty;
     public JsonElement Content { get; init; }
+    public string? ColorScheme { get; init; }
+    public string? FontFamily { get; init; }
+    public string? Language { get; init; }
+    public IReadOnlyList<string>? BlocksOrder { get; init; }
     public DateTime UpdatedAt { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

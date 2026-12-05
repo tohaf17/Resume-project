@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Globalization;
+using System.Text.Json;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -46,37 +47,52 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var isEnglish = string.Equals(snapshot.Language, "en", StringComparison.OrdinalIgnoreCase);
+        var language = ResolveLanguage(snapshot.Language);
         var accentColor = ResolveAccentColor(snapshot.ColorScheme);
+        var fontFamily = ResolveFontFamily(snapshot.FontFamily);
         var sectionOrder = ResolveBlocksOrder(snapshot.BlocksOrder);
 
         return Document.Create(document => document.Page(page =>
         {
             page.Size(PageSizes.A4);
             page.Margin(40);
-            page.DefaultTextStyle(style => style.FontSize(10.5f).FontColor("#1F2937"));
+            page.DefaultTextStyle(style => style
+                .FontFamily(fontFamily)
+                .FontSize(10.5f)
+                .FontColor("#1F2937"));
 
             page.Content().Column(column =>
             {
                 column.Spacing(8);
 
-                RenderHeader(column, root, snapshot.Title, photoBytes, accentColor);
-
                 var renderedSections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var sectionKey in sectionOrder)
                 {
-                    if (renderedSections.Add(sectionKey))
+                    var normalizedKey = NormalizeSectionKey(sectionKey);
+                    if (renderedSections.Add(normalizedKey))
                     {
-                        RenderSectionByKey(column, root, sectionKey, isEnglish, accentColor);
+                        RenderSectionByKey(column, root, normalizedKey, snapshot.Title, photoBytes, language, accentColor);
                     }
                 }
 
-                foreach (var defaultKey in new[] { "experience", "education", "skills", "languages", "projects", "certifications" })
+                foreach (var defaultKey in new[]
                 {
-                    if (renderedSections.Add(defaultKey))
+                    "personalInfo",
+                    "summary",
+                    "experience",
+                    "education",
+                    "skills",
+                    "languages",
+                    "projects",
+                    "certifications",
+                    "additionalInfo"
+                })
+                {
+                    var normalizedKey = NormalizeSectionKey(defaultKey);
+                    if (renderedSections.Add(normalizedKey))
                     {
-                        RenderSectionByKey(column, root, defaultKey, isEnglish, accentColor);
+                        RenderSectionByKey(column, root, normalizedKey, snapshot.Title, photoBytes, language, accentColor);
                     }
                 }
             });
@@ -91,25 +107,140 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
         })).GeneratePdf();
     }
 
+    private static string ResolveLanguage(string? language) =>
+        language?.Trim().ToLowerInvariant() switch
+        {
+            "en" => "en",
+            "pl" => "pl",
+            _ => "uk"
+        };
+
+    private static string GetLocalizedLabel(string key, string language) =>
+        (key, language) switch
+        {
+            ("defaultTitle", "en") => "Resume",
+            ("defaultTitle", "pl") => "CV",
+            ("defaultTitle", _) => "Резюме",
+
+            ("summary", "en") => "Summary",
+            ("summary", "pl") => "Podsumowanie",
+            ("summary", _) => "Про себе",
+
+            ("experience", "en") => "Experience",
+            ("experience", "pl") => "Doświadczenie",
+            ("experience", _) => "Досвід роботи",
+
+            ("present", "en") => "Present",
+            ("present", "pl") => "obecnie",
+            ("present", _) => "дотепер",
+
+            ("education", "en") => "Education",
+            ("education", "pl") => "Wykształcenie",
+            ("education", _) => "Освіта",
+
+            ("skills", "en") => "Skills",
+            ("skills", "pl") => "Umiejętności",
+            ("skills", _) => "Навички",
+
+            ("languages", "en") => "Languages",
+            ("languages", "pl") => "Języki",
+            ("languages", _) => "Мови",
+
+            ("projects", "en") => "Projects",
+            ("projects", "pl") => "Projekty",
+            ("projects", _) => "Проєкти",
+
+            ("certifications", "en") => "Certifications",
+            ("certifications", "pl") => "Certyfikaty",
+            ("certifications", _) => "Сертифікати",
+
+            ("additionalInfo", "en") => "Additional Information",
+            ("additionalInfo", "pl") => "Dodatkowe informacje",
+            ("additionalInfo", _) => "Додаткова інформація",
+
+            _ => key
+        };
+
+    private static string NormalizeSectionKey(string key) =>
+        key.Trim().ToLowerInvariant() switch
+        {
+            "personal" or "basics" or "personalinfo" => "personalInfo",
+            "about" or "objective" or "summary" => "summary",
+            "workexperience" or "work" or "experience" => "experience",
+            "courses" or "certifications" => "certifications",
+            "additional" or "additionalinfo" => "additionalInfo",
+            _ => key.Trim()
+        };
+
+    private static void RenderSectionByKey(
+        ColumnDescriptor column,
+        JsonElement root,
+        string sectionKey,
+        string fallbackTitle,
+        byte[]? photoBytes,
+        string language,
+        string accentColor)
+    {
+        switch (sectionKey.Trim().ToLowerInvariant())
+        {
+            case "personalinfo":
+                RenderHeader(column, root, fallbackTitle, photoBytes, language, accentColor);
+                break;
+
+            case "summary":
+                RenderSummary(column, root, language, accentColor);
+                break;
+
+            case "experience":
+                RenderExperience(column, root, language, accentColor);
+                break;
+
+            case "education":
+                RenderEducation(column, root, language, accentColor);
+                break;
+
+            case "skills":
+                RenderTagListSection(column, root, new[] { "skills" }, GetLocalizedLabel("skills", language), accentColor);
+                break;
+
+            case "languages":
+                RenderTagListSection(column, root, new[] { "languages" }, GetLocalizedLabel("languages", language), accentColor);
+                break;
+
+            case "projects":
+                RenderProjects(column, root, language, accentColor);
+                break;
+
+            case "certifications":
+                RenderCertifications(column, root, language, accentColor);
+                break;
+
+            case "additionalinfo":
+                RenderAdditionalInfo(column, root, language, accentColor);
+                break;
+        }
+    }
+
     private static void RenderHeader(
         ColumnDescriptor column,
         JsonElement root,
         string fallbackTitle,
         byte[]? photoBytes,
+        string language,
         string accentColor)
     {
         var personal = GetObjectProperty(root, "personalInfo", "personal", "basics");
         var source = personal.ValueKind == JsonValueKind.Object ? personal : root;
 
         var fullName = GetStringProperty(source, "fullName", "name")
-                       ?? (string.IsNullOrWhiteSpace(fallbackTitle) ? "Резюме" : fallbackTitle);
+                       ?? (string.IsNullOrWhiteSpace(fallbackTitle)
+                           ? GetLocalizedLabel("defaultTitle", language)
+                           : fallbackTitle);
         var jobTitle = GetStringProperty(source, "jobTitle", "position", "headline", "label");
         var email = GetStringProperty(source, "email");
         var phone = GetStringProperty(source, "phone", "phoneNumber");
         var location = GetStringProperty(source, "location", "city", "address");
         var website = GetStringProperty(source, "website", "linkedin", "github", "url");
-        var summary = GetStringProperty(source, "summary", "about", "objective")
-                      ?? GetStringProperty(root, "summary", "about", "objective");
 
         column.Item().Row(row =>
         {
@@ -149,61 +280,37 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
         });
 
         column.Item().PaddingVertical(2).LineHorizontal(1.2f).LineColor(accentColor);
-
-        if (!string.IsNullOrWhiteSpace(summary))
-        {
-            column.Item().PaddingTop(2).Text(summary).LineHeight(1.3f);
-        }
     }
 
-    private static void RenderSectionByKey(
+    private static void RenderSummary(
         ColumnDescriptor column,
         JsonElement root,
-        string sectionKey,
-        bool isEnglish,
+        string language,
         string accentColor)
     {
-        switch (sectionKey.Trim().ToLowerInvariant())
-        {
-            case "experience":
-            case "workexperience":
-            case "work":
-                RenderExperience(column, root, isEnglish, accentColor);
-                break;
+        var personal = GetObjectProperty(root, "personalInfo", "personal", "basics");
+        var summary = GetStringProperty(root, "summary", "about", "objective")
+                      ?? (personal.ValueKind == JsonValueKind.Object
+                          ? GetStringProperty(personal, "summary", "about", "objective")
+                          : null);
 
-            case "education":
-                RenderEducation(column, root, isEnglish, accentColor);
-                break;
+        if (string.IsNullOrWhiteSpace(summary))
+            return;
 
-            case "skills":
-                RenderTagListSection(column, root, new[] { "skills" }, isEnglish ? "Skills" : "Навички", accentColor);
-                break;
-
-            case "languages":
-                RenderTagListSection(column, root, new[] { "languages" }, isEnglish ? "Languages" : "Мови", accentColor);
-                break;
-
-            case "projects":
-                RenderProjects(column, root, isEnglish, accentColor);
-                break;
-
-            case "certifications":
-            case "courses":
-                RenderCertifications(column, root, isEnglish, accentColor);
-                break;
-        }
+        AddSectionHeader(column, GetLocalizedLabel("summary", language), accentColor);
+        column.Item().PaddingTop(2).Text(summary).LineHeight(1.3f);
     }
 
     private static void RenderExperience(
         ColumnDescriptor column,
         JsonElement root,
-        bool isEnglish,
+        string language,
         string accentColor)
     {
         var items = GetArrayProperty(root, "experience", "workExperience", "work");
         if (items.Count == 0) return;
 
-        AddSectionHeader(column, isEnglish ? "Experience" : "Досвід роботи", accentColor);
+        AddSectionHeader(column, GetLocalizedLabel("experience", language), accentColor);
 
         foreach (var item in items)
         {
@@ -216,7 +323,7 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
             var startDate = GetStringProperty(item, "startDate", "from");
             var isCurrent = GetBoolProperty(item, "isCurrent", "current");
             var endDate = isCurrent
-                ? (isEnglish ? "Present" : "дотепер")
+                ? GetLocalizedLabel("present", language)
                 : GetStringProperty(item, "endDate", "to");
             var location = GetStringProperty(item, "location");
             var description = GetStringProperty(item, "description", "summary");
@@ -230,7 +337,7 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
                     block.Item().Text(heading).Bold().FontSize(11);
                 }
 
-                var meta = string.Join("  |  ", new[] { FormatDates(startDate, endDate), location }
+                var meta = string.Join("  |  ", new[] { FormatDates(startDate, endDate, language, isCurrent), location }
                     .Where(v => !string.IsNullOrWhiteSpace(v)));
 
                 if (!string.IsNullOrWhiteSpace(meta))
@@ -249,13 +356,13 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
     private static void RenderEducation(
         ColumnDescriptor column,
         JsonElement root,
-        bool isEnglish,
+        string language,
         string accentColor)
     {
         var items = GetArrayProperty(root, "education");
         if (items.Count == 0) return;
 
-        AddSectionHeader(column, isEnglish ? "Education" : "Освіта", accentColor);
+        AddSectionHeader(column, GetLocalizedLabel("education", language), accentColor);
 
         foreach (var item in items)
         {
@@ -267,7 +374,9 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
             var subtitle = string.Join(" · ", new[] { degree, field }.Where(v => !string.IsNullOrWhiteSpace(v)));
             var dates = FormatDates(
                 GetStringProperty(item, "startDate", "from"),
-                GetStringProperty(item, "endDate", "to"));
+                GetStringProperty(item, "endDate", "to"),
+                language,
+                endIsLiteralLabel: false);
 
             column.Item().PaddingTop(3).Column(block =>
             {
@@ -294,13 +403,13 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
     private static void RenderProjects(
         ColumnDescriptor column,
         JsonElement root,
-        bool isEnglish,
+        string language,
         string accentColor)
     {
         var items = GetArrayProperty(root, "projects");
         if (items.Count == 0) return;
 
-        AddSectionHeader(column, isEnglish ? "Projects" : "Проєкти", accentColor);
+        AddSectionHeader(column, GetLocalizedLabel("projects", language), accentColor);
 
         foreach (var item in items)
         {
@@ -335,13 +444,13 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
     private static void RenderCertifications(
         ColumnDescriptor column,
         JsonElement root,
-        bool isEnglish,
+        string language,
         string accentColor)
     {
         var items = GetArrayProperty(root, "certifications", "courses");
         if (items.Count == 0) return;
 
-        AddSectionHeader(column, isEnglish ? "Certifications" : "Сертифікати", accentColor);
+        AddSectionHeader(column, GetLocalizedLabel("certifications", language), accentColor);
 
         foreach (var item in items)
         {
@@ -357,12 +466,43 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
 
             var title = GetStringProperty(item, "name", "title");
             var issuer = GetStringProperty(item, "issuer", "organization");
-            var date = GetStringProperty(item, "date", "year");
+            var rawDate = GetStringProperty(item, "date", "year");
+            var date = FormatSingleDate(rawDate, language);
             var line = string.Join(" · ", new[] { title, issuer, date }.Where(v => !string.IsNullOrWhiteSpace(v)));
 
             if (!string.IsNullOrWhiteSpace(line))
             {
                 column.Item().Text($"• {line}");
+            }
+        }
+    }
+
+    private static void RenderAdditionalInfo(
+        ColumnDescriptor column,
+        JsonElement root,
+        string language,
+        string accentColor)
+    {
+        var title = GetLocalizedLabel("additionalInfo", language);
+        var text = GetStringProperty(root, "additionalInfo", "additional");
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            AddSectionHeader(column, title, accentColor);
+            column.Item().PaddingTop(2).Text(text).LineHeight(1.3f);
+            return;
+        }
+
+        var items = GetArrayProperty(root, "additionalInfo", "additional");
+        if (items.Count == 0) return;
+
+        AddSectionHeader(column, title, accentColor);
+        foreach (var item in items)
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                var val = item.GetString();
+                if (!string.IsNullOrWhiteSpace(val))
+                    column.Item().Text($"• {val}");
             }
         }
     }
@@ -411,6 +551,16 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
             header.Item().Text(title.ToUpperInvariant()).FontSize(12).Bold().FontColor(accentColor);
             header.Item().LineHorizontal(0.75f).LineColor("#D1D5DB");
         });
+    }
+
+    private static string ResolveFontFamily(string? fontFamily)
+    {
+        if (string.IsNullOrWhiteSpace(fontFamily))
+            return "Inter";
+
+        var trimmed = fontFamily.Trim();
+        return ResumeCustomizationValidator.SupportedExportFonts.FirstOrDefault(
+            f => string.Equals(f, trimmed, StringComparison.OrdinalIgnoreCase)) ?? "Inter";
     }
 
     private static string ResolveAccentColor(string? colorScheme)
@@ -520,6 +670,40 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
         return false;
     }
 
-    private static string FormatDates(string? start, string? end) =>
-        string.Join(" – ", new[] { start, end }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    private static string FormatDates(string? start, string? end, string language, bool endIsLiteralLabel)
+    {
+        var formattedStart = FormatSingleDate(start, language);
+        var formattedEnd = endIsLiteralLabel ? end : FormatSingleDate(end, language);
+        return string.Join(" – ", new[] { formattedStart, formattedEnd }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    }
+
+    private static string? FormatSingleDate(string? rawDate, string language)
+    {
+        if (string.IsNullOrWhiteSpace(rawDate))
+            return null;
+
+        var trimmed = rawDate.Trim();
+
+        if (DateTime.TryParseExact(trimmed, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ym))
+        {
+            return language switch
+            {
+                "en" => ym.ToString("MMM yyyy", CultureInfo.GetCultureInfo("en-US")),
+                "pl" => ym.ToString("MM.yyyy", CultureInfo.GetCultureInfo("pl-PL")),
+                _ => ym.ToString("MM.yyyy", CultureInfo.GetCultureInfo("uk-UA"))
+            };
+        }
+
+        if (DateTime.TryParseExact(trimmed, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ymd))
+        {
+            return language switch
+            {
+                "en" => ymd.ToString("MMM d, yyyy", CultureInfo.GetCultureInfo("en-US")),
+                "pl" => ymd.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("pl-PL")),
+                _ => ymd.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("uk-UA"))
+            };
+        }
+
+        return trimmed;
+    }
 }
