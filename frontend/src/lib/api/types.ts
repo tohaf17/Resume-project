@@ -170,3 +170,120 @@ export interface ClaimDraftResponse {
     resumeId: string;
     claimed: boolean;
 }
+
+export type ResumeBlockKey = 'personalInfo' | 'experience' | 'education' | 'skills';
+
+export interface ResumePersonalInfo {
+    fullName: string;
+    jobTitle: string;
+    email: string;
+    phone: string;
+    location: string;
+    summary: string;
+}
+
+export interface ResumeExperienceItem {
+    id: string;
+    company: string;
+    position: string;
+    startDate: string;
+    endDate: string;
+    isCurrent: boolean;
+    description: string;
+}
+
+export interface ResumeEducationItem {
+    id: string;
+    institution: string;
+    degree: string;
+    fieldOfStudy: string;
+    startDate: string;
+    endDate: string;
+}
+
+export interface ResumeContent {
+    personalInfo: ResumePersonalInfo;
+    experience: ResumeExperienceItem[];
+    education: ResumeEducationItem[];
+    skills: string[];
+}
+
+export interface PhotoCroppingDto {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    zoom: number;
+}
+
+export interface UploadResumePhotoResponse {
+    photoId: string;
+    blobUrl: string;
+    cropping: PhotoCroppingDto;
+}
+
+export interface ResumeDetailsResponse {
+    id: string;
+    title: string;
+    templateId: string;
+    status: string;
+    content: unknown;
+    colorScheme?: string | null;
+    fontFamily?: string | null;
+    language?: string | null;
+    blocksOrder?: string[] | null;
+    photoUrl?: string | null;
+    updatedAt: string;
+    savedVersionNumber?: number | null;
+}
+
+export interface GuestResumeDraftResponse {
+    id: string;
+    templateId: string;
+    content: unknown;
+    updatedAt: string;
+    expiresAt: string;
+}
+
+export interface UpdateResumeRequest {
+    title: string;
+    templateId: string;
+    content: ResumeContent;
+    saveVersion: boolean;
+    expectedUpdatedAt?: string | null;
+}
+
+export interface PublishResumeResponse {
+    slug?: string;
+    publicUrl?: string;
+    publishedAt?: string;
+}
+
+export interface EnqueueExportResponse {
+    jobId: string;
+    status: string;
+}
+
+export interface ExportJobStatusResponse {
+    jobId: string;
+    format: string;
+    status: string;
+    downloadUrl?: string | null;
+    errorCode?: string | null;
+    errorMessage?: string | null;
+    createdAt: string;
+    completedAt?: string | null;
+}
+
+export interface PublicResumeResponse {
+    slug: string;
+    title: string;
+    templateId: string;
+    content: unknown;
+    colorScheme?: string | null;
+    fontFamily?: string | null;
+    language?: string | null;
+    blocksOrder?: string | string[] | null;
+    photoUrl?: string | null;
+    publishedAt: string;
+}
