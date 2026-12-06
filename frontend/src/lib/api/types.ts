@@ -287,3 +287,83 @@ export interface PublicResumeResponse {
     photoUrl?: string | null;
     publishedAt: string;
 }
+
+export interface ResumeListItemResponse {
+    id: string;
+    title: string;
+    status: string;
+    updatedAt: string;
+}
+
+export interface CreateResumeRequest {
+    title: string;
+    templateId: string;
+}
+
+export interface CreateResumeResponse {
+    id: string;
+    title: string;
+    templateId: string;
+    status: string;
+    createdAt: string;
+}
+
+export interface ResumeVersionItemResponse {
+    versionNumber: number;
+    createdAt: string;
+}
+
+export interface SubscriptionResponse {
+    tariffPlan: string;
+    status: string;
+    expiresAt?: string | null;
+    features: string[];
+}
+
+export interface CreateCheckoutRequest {
+    tariffPlanId: string;
+    successUrl?: string;
+    cancelUrl?: string;
+}
+
+export interface CheckoutResponse {
+    paymentId: string;
+    status: string;
+    paymentUrl?: string | null;
+}
+
+export interface PaymentStatusResponse {
+    paymentId: string;
+    status: string;
+    subscriptionStatus?: string | null;
+    subscriptionExpiresAt?: string | null;
+}
+
+export interface PaymentHistoryItemResponse {
+    id: string;
+    tariffPlan: string;
+    amount: number;
+    currency: string;
+    status: string;
+    createdAt: string;
+    paidAt?: string | null;
+}
+
+export interface PaymentHistoryResponse {
+    items: PaymentHistoryItemResponse[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+}
+
+export interface DeleteAccountRequest {
+    confirmationPhrase?: string | null;
+}
+
+export interface AccountDeletionStatusResponse {
+    requestId: string;
+    status: string;
+    requestedAt?: string;
+    completedAt?: string | null;
+    statusAccessToken?: string | null;
+}
