@@ -1,0 +1,49 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+    --color-primary: var(--color-primary);
+    --color-primary-hover: var(--color-primary-hover);
+    --color-primary-foreground: var(--color-primary-foreground);
+    --color-surface: var(--color-surface);
+    --color-surface-muted: var(--color-surface-muted);
+    --color-surface-elevated: var(--color-surface-elevated);
+    --color-text: var(--color-text);
+    --color-text-muted: var(--color-text-muted);
+    --color-border: var(--color-border);
+    --color-border-strong: var(--color-border-strong);
+    --color-error: var(--color-error);
+    --color-error-bg: var(--color-error-bg);
+    --color-error-foreground: var(--color-error-foreground);
+    --color-success: var(--color-success);
+    --color-success-bg: var(--color-success-bg);
+    --color-success-foreground: var(--color-success-foreground);
+    --color-warning: var(--color-warning);
+    --color-warning-bg: var(--color-warning-bg);
+    --color-warning-foreground: var(--color-warning-foreground);
+    --font-sans: var(--font-sans);
+    --font-mono: var(--font-mono);
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+    --radius-xl: var(--radius-xl);
+    --radius-full: var(--radius-full);
+    --shadow-sm: var(--shadow-sm);
+    --shadow-md: var(--shadow-md);
+    --shadow-lg: var(--shadow-lg);
+}
+
+@layer base {
+    html {
+        font-family: var(--font-sans);
+        background-color: var(--color-surface);
+        color: var(--color-text);
+    }
+
+    *:focus-visible {
+        outline: 2px solid var(--ring-color);
+        outline-offset: 2px;
+    }
+}
