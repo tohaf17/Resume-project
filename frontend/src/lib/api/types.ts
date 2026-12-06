@@ -367,3 +367,109 @@ export interface AccountDeletionStatusResponse {
     completedAt?: string | null;
     statusAccessToken?: string | null;
 }
+
+export interface CreateAdminTemplateRequest {
+    name: string;
+    slug: string;
+    description: string;
+    category: string;
+    isPremium: boolean;
+    rendererKey: string;
+}
+
+export interface UpdateAdminTemplateRequest {
+    name: string;
+    description: string;
+    category: string;
+    isPremium: boolean;
+    isActive: boolean;
+    isPublished: boolean;
+    rendererKey: string;
+    rowVersion: string;
+}
+
+export interface AdminTemplateListItemResponse {
+    id: string;
+    name: string;
+    slug: string;
+    category: string;
+    isPremium: boolean;
+    isActive: boolean;
+    isPublished: boolean;
+    rendererKey: string;
+    rendererReady: boolean;
+    previewUrl: string;
+    updatedAt: string;
+    rowVersion: string;
+}
+
+export interface AdminTemplateResponse extends AdminTemplateListItemResponse {
+    description: string;
+    layoutUrl?: string | null;
+    structureSchemaJson: string;
+    createdAt: string;
+}
+
+export interface AdminTemplateListResponse {
+    items: AdminTemplateListItemResponse[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+}
+
+export interface CreateTariffPlanRequest {
+    name: string;
+    price: number;
+    currency: string;
+    durationDays: number;
+    featureIds?: string[];
+    isActive: boolean;
+}
+
+export interface UpdateTariffPlanRequest {
+    name: string;
+    price: number;
+    currency: string;
+    durationDays: number;
+    featureIds?: string[];
+    isActive: boolean;
+    rowVersion: string;
+}
+
+export interface TariffPlanListResponse {
+    items: TariffPlanResponse[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+}
+
+export interface ActivityLogQueryParams {
+    from?: string;
+    to?: string;
+    eventType?: string;
+    page?: number;
+    pageSize?: number;
+}
+
+export interface ActivityLogItemResponse {
+    id: string;
+    userId?: string | null;
+    actorRole?: string | null;
+    eventType: string;
+    eventData: Record<string, string | null>;
+    createdAt: string;
+    correlationId?: string | null;
+}
+
+export interface ActivityLogPageResponse {
+    items: ActivityLogItemResponse[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+}
+
+export interface AdminDto {
+    id: string;
+    email?: string;
+    role?: string;
+}
