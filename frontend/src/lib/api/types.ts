@@ -99,3 +99,74 @@ export class ApiError extends Error {
         this.fieldErrors = options?.fieldErrors;
     }
 }
+
+export interface LandingPageResponse {
+    ctaText: string;
+    ctaUrl: string;
+    shortDescription: string;
+}
+
+export interface StaticPageSummaryResponse {
+    slug: string;
+    title: string;
+    updatedAt: string;
+}
+
+export interface StaticPageDetailsResponse {
+    slug: string;
+    title: string;
+    content: string;
+    updatedAt: string;
+}
+
+export interface TemplateSummaryResponse {
+    id: string;
+    name: string;
+    slug: string;
+    category: string;
+    previewImageUrl: string;
+    previewUrl?: string;
+    isPremium: boolean;
+}
+
+export interface TemplateDetailsResponse extends TemplateSummaryResponse {
+    description: string;
+    structureSchemaJson: string;
+}
+
+export interface TariffFeatureResponse {
+    id: string;
+    code: string;
+    name: string;
+}
+
+export interface TariffPlanResponse {
+    id: string;
+    name: string;
+    price: number;
+    currency: string;
+    durationDays: number;
+    isActive: boolean;
+    features: TariffFeatureResponse[];
+    rowVersion: string;
+}
+
+export interface CreateGuestResumeRequest {
+    templateId: string;
+}
+
+export interface CreateGuestResumeResponse {
+    id: string;
+    templateId: string;
+    expiresAt: string;
+}
+
+export interface ClaimDraftRequest {
+    draftId: string;
+    guestSessionId?: string | null;
+}
+
+export interface ClaimDraftResponse {
+    resumeId: string;
+    claimed: boolean;
+}

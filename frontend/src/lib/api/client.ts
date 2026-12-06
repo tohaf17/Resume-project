@@ -1,7 +1,9 @@
 import { useAuthStore } from '@/features/auth/authStore';
 import { ApiError, type ProblemDetailsError, type RefreshTokenResponse } from './types';
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5210').replace(/\/$/, '');
+export const API_BASE_URL = (
+    process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5210'
+).replace(/\/$/, '');
 
 let refreshInFlight: Promise<string | null> | null = null;
 
@@ -86,7 +88,7 @@ export async function apiFetch<T>(
     path: string,
     options: ApiFetchOptions = {}
 ): Promise<T> {
-    const { auth = false, _retried = false, headers, body, ...rest } = options;
+    const { auth = false, _retried = false, headers, body, credentials, ...rest } = options;
     const store = useAuthStore.getState();
 
     const requestHeaders = new Headers(headers);
@@ -106,6 +108,7 @@ export async function apiFetch<T>(
 
     const response = await fetch(`${API_BASE_URL}${path}`, {
         ...rest,
+        credentials: credentials ?? 'include',
         headers: requestHeaders,
         body,
     });

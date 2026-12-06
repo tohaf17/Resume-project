@@ -1,11 +1,17 @@
 import { apiFetch } from '@/lib/api/client';
+import type { ClaimDraftRequest, ClaimDraftResponse } from '@/lib/api/types';
 
 export const GUEST_DRAFT_STORAGE_KEY = 'rm_guest_draft';
 
 export interface StoredGuestDraft {
     resumeId: string;
-    claimToken?: string;
-    expiresAt?: string;
+    templateId: string;
+    expiresAt: string;
+}
+
+export function saveGuestDraftMeta(draft: StoredGuestDraft): void {
+    if (typeof window === 'undefined') return;
+    localStorage.setItem(GUEST_DRAFT_STORAGE_KEY, JSON.stringify(draft));
 }
 
 export function getStoredGuestDraft(): StoredGuestDraft | null {
@@ -26,6 +32,11 @@ export function getStoredGuestDraft(): StoredGuestDraft | null {
     }
 }
 
+export function clearStoredGuestDraft(): void {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(GUEST_DRAFT_STORAGE_KEY);
+}
+
 export async function claimGuestDraftIfExists(): Promise<{
     claimedResumeId?: string;
     failed: boolean;
@@ -36,17 +47,21 @@ export async function claimGuestDraftIfExists(): Promise<{
     }
 
     try {
-        const result = await apiFetch<{ resumeId?: string }>('/api/guest/resumes/claim', {
+        const payload: ClaimDraftRequest = { draftId: draft.resumeId };
+        const result = await apiFetch<ClaimDraftResponse>('/api/resumes/claim-draft', {
             method: 'POST',
             auth: true,
-            body: JSON.stringify({
-                guestResumeId: draft.resumeId,
-                claimToken: draft.claimToken,
-            }),
+            credentials: 'include',
+            body: JSON.stringify(payload),
         });
 
-        localStorage.removeItem(GUEST_DRAFT_STORAGE_KEY);
-        return { claimedResumeId: result?.resumeId ?? draft.resumeId, failed: false };
+        if (result?.claimed) {
+            clearStoredGuestDraft();
+        }
+        return {
+            claimedResumeId: result?.resumeId ?? draft.resumeId,
+            failed: false,
+        };
     } catch {
         return { failed: true };
     }
