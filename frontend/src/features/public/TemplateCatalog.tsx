@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -20,6 +20,7 @@ import {
 } from '@/components/UI';
 import { useAuthStore } from '@/features/auth/authStore';
 import { saveGuestDraftMeta } from '@/features/auth/guestClaim';
+import { dashboardApi } from '@/lib/api/dashboardApi';
 import { publicClientApi, resolveTemplatePreviewUrl } from '@/lib/api/publicApi';
 import { ApiError, type TemplateSummaryResponse } from '@/lib/api/types';
 
@@ -32,14 +33,57 @@ type AccessFilter = 'all' | 'free' | 'premium';
 export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
     const router = useRouter();
     const { pushToast } = useToast();
-    const refreshToken = useAuthStore((s) => s.refreshToken);
 
+    const refreshToken = useAuthStore((s) => s.refreshToken);
+    const user = useAuthStore((s) => s.user);
+    const isInitialized = useAuthStore((s) => s.isInitialized);
+    const hydrateFromSessionStorage = useAuthStore((s) => s.hydrateFromSessionStorage);
+
+    const [hasPro, setHasPro] = useState(false);
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
     const [accessFilter, setAccessFilter] = useState<AccessFilter>('all');
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [creatingTemplateId, setCreatingTemplateId] = useState<string | null>(null);
     const [premiumModalTemplate, setPremiumModalTemplate] =
         useState<TemplateSummaryResponse | null>(null);
+
+    useEffect(() => {
+        if (!isInitialized) {
+            hydrateFromSessionStorage();
+        }
+    }, [isInitialized, hydrateFromSessionStorage]);
+
+    const isAuthenticated = Boolean(refreshToken || user);
+
+    useEffect(() => {
+        if (!isInitialized) return;
+
+        if (!isAuthenticated) {
+            setHasPro(false);
+            return;
+        }
+
+        let cancelled = false;
+
+        dashboardApi
+            .getSubscription()
+            .then((sub) => {
+                if (cancelled) return;
+                const isActivePro =
+                    sub.status.toLowerCase() === 'active' &&
+                    sub.tariffPlan.toLowerCase().includes('pro');
+                setHasPro(isActivePro);
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setHasPro(false);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [isInitialized, isAuthenticated]);
 
     const categories = useMemo(() => {
         const unique = Array.from(
@@ -72,11 +116,21 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
         });
     }, [initialTemplates, categoryFilter, accessFilter, searchQuery]);
 
-    const handleUseFreeTemplate = async (template: TemplateSummaryResponse) => {
+    const handleUseTemplate = async (template: TemplateSummaryResponse) => {
         if (creatingTemplateId) return;
         setCreatingTemplateId(template.id);
 
         try {
+            if (isAuthenticated) {
+                const created = await dashboardApi.createResume({
+                    templateId: template.id,
+                    title: template.name,
+                });
+
+                router.push(`/editor/${created.id}`);
+                return;
+            }
+
             const draft = await publicClientApi.createGuestResume({
                 templateId: template.id,
             });
@@ -92,11 +146,11 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
             const message =
                 err instanceof ApiError
                     ? err.message
-                    : 'Не вдалося створити чернетку резюме. Спробуйте ще раз.';
+                    : 'Не вдалося створити резюме з обраного шаблону. Спробуйте ще раз.';
 
             pushToast({
                 variant: 'error',
-                title: 'Помилка створення чернетки',
+                title: 'Помилка створення резюме',
                 description: message,
             });
         } finally {
@@ -159,11 +213,12 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
                             tpl.previewImageUrl || tpl.previewUrl
                         );
                         const isLoadingThis = creatingTemplateId === tpl.id;
+                        const isLocked = tpl.isPremium && !hasPro;
 
                         return (
                             <Card key={tpl.id} interactive padding="none" className="flex flex-col overflow-hidden">
                                 {/* Preview thumbnail */}
-                                <div className="relative aspect-[3/4] w-full bg-surface-muted border-b border-border overflow-hidden">
+                                <div className="relative aspect-[3/4] w-full overflow-hidden border-b border-border bg-surface-muted">
                                     {previewSrc ? (
                                         // eslint-disable-next-line @next/next/no-img-element
                                         <img
@@ -174,7 +229,7 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
                                         />
                                     ) : (
                                         <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center text-text-muted">
-                                            <span className="text-xs uppercase tracking-wider font-mono">
+                                            <span className="font-mono text-xs uppercase tracking-wider">
                                                 {tpl.category}
                                             </span>
                                             <span className="mt-1 text-sm font-medium">{tpl.name}</span>
@@ -184,18 +239,20 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
                                     <div className="absolute top-3 right-3">
                                         {tpl.isPremium ? (
                                             <Badge variant="primary" className="shadow-sm">
-                                                <svg
-                                                    className="h-3.5 w-3.5"
-                                                    viewBox="0 0 20 20"
-                                                    fill="currentColor"
-                                                    aria-hidden="true"
-                                                >
-                                                    <path
-                                                        fillRule="evenodd"
-                                                        d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z"
-                                                        clipRule="evenodd"
-                                                    />
-                                                </svg>
+                                                {isLocked && (
+                                                    <svg
+                                                        className="h-3.5 w-3.5"
+                                                        viewBox="0 0 20 20"
+                                                        fill="currentColor"
+                                                        aria-hidden="true"
+                                                    >
+                                                        <path
+                                                            fillRule="evenodd"
+                                                            d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z"
+                                                            clipRule="evenodd"
+                                                        />
+                                                    </svg>
+                                                )}
                                                 Pro
                                             </Badge>
                                         ) : (
@@ -213,13 +270,15 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
                                     </CardHeader>
 
                                     <CardContent className="text-xs text-text-muted">
-                                        {tpl.isPremium
+                                        {isLocked
                                             ? 'Доступно для користувачів із активною Pro-підпискою.'
-                                            : 'Можна заповнити та завантажити PDF одразу без реєстрації.'}
+                                            : tpl.isPremium
+                                                ? 'Доступно за вашою Pro-підпискою.'
+                                                : 'Можна заповнити та завантажити PDF одразу без реєстрації.'}
                                     </CardContent>
 
                                     <CardFooter>
-                                        {tpl.isPremium ? (
+                                        {isLocked ? (
                                             <Button
                                                 fullWidth
                                                 variant="outline"
@@ -232,7 +291,7 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
                                                 fullWidth
                                                 loading={isLoadingThis}
                                                 disabled={Boolean(creatingTemplateId)}
-                                                onClick={() => handleUseFreeTemplate(tpl)}
+                                                onClick={() => void handleUseTemplate(tpl)}
                                             >
                                                 Використати шаблон
                                             </Button>
@@ -261,12 +320,12 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
                         </Link>
                         <Link
                             href={
-                                refreshToken
+                                isAuthenticated
                                     ? '/dashboard/billing'
                                     : '/auth/login?returnUrl=/dashboard/billing'
                             }
                         >
-                            <Button>{refreshToken ? 'Оформити Pro' : 'Увійти через Telegram'}</Button>
+                            <Button>{isAuthenticated ? 'Оформити Pro' : 'Увійти через Telegram'}</Button>
                         </Link>
                     </>
                 }

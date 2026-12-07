@@ -1,5 +1,4 @@
-﻿using DocumentFormat.OpenXml.Spreadsheet;
-using Microsoft.Extensions.Configuration;
+﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Playwright;
 using ResumeMaker.Application.DTOs.Export;
 using ResumeMaker.Application.Interfaces.Services;
@@ -9,17 +8,13 @@ using System.Text.Json;
 
 namespace ResumeMaker.Infrastructure.Services;
 
-public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator, IAsyncDisposable
+public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator
 {
     private static readonly JsonSerializerOptions SafeJsJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Encoder = JavaScriptEncoder.Default
     };
-
-    private static readonly SemaphoreSlim BrowserLock = new(1, 1);
-    private static IPlaywright? _playwright;
-    private static IBrowser? _browser;
 
     private readonly string _frontendBaseUrl;
 
@@ -54,6 +49,7 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator, IAsyn
 
         var payload = new
         {
+            templateId = snapshot.TemplateId,
             title = snapshot.Title,
             contentJson = string.IsNullOrWhiteSpace(snapshot.ContentJson) ? "{}" : snapshot.ContentJson,
             colorScheme = snapshot.ColorScheme,
@@ -64,7 +60,7 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator, IAsyn
         };
 
         var serializedPayload = JsonSerializer.Serialize(payload, SafeJsJsonOptions);
-        var browser = await GetOrCreateBrowserAsync(cancellationToken);
+        var browser = await PlaywrightBrowserProvider.GetBrowserAsync(cancellationToken);
         var context = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 794, Height = 1123 },
@@ -74,11 +70,9 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator, IAsyn
         try
         {
             var page = await context.NewPageAsync();
-
             await page.AddInitScriptAsync($"window.__RESUME_PRINT_PAYLOAD__ = {serializedPayload};");
 
-            var printUrl = $"{_frontendBaseUrl}/print";
-            await page.GotoAsync(printUrl, new PageGotoOptions
+            await page.GotoAsync($"{_frontendBaseUrl}/print", new PageGotoOptions
             {
                 WaitUntil = WaitUntilState.NetworkIdle,
                 Timeout = 30_000
@@ -86,25 +80,24 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator, IAsyn
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Чекаємо, поки React відрендерить обраний шаблон резюме
             await page.WaitForSelectorAsync("[data-resume-ready='true']", new PageWaitForSelectorOptions
             {
                 Timeout = 10_000
             });
 
-            // Дочікуємося завантаження веб-шрифтів (Inter, Roboto тощо)
             await page.EvaluateAsync("() => document.fonts ? document.fonts.ready : Promise.resolve()");
 
             return await page.PdfAsync(new PagePdfOptions
             {
                 Format = "A4",
                 PrintBackground = true,
+                PreferCSSPageSize = true,
                 Margin = new Margin
                 {
-                    Top = "12mm",
-                    Bottom = "12mm",
-                    Left = "12mm",
-                    Right = "12mm"
+                    Top = "0mm",
+                    Bottom = "0mm",
+                    Left = "0mm",
+                    Right = "0mm"
                 }
             });
         }
@@ -114,52 +107,17 @@ public sealed class PdfResumeDocumentGenerator : IResumeDocumentGenerator, IAsyn
         }
     }
 
-    private static async Task<IBrowser> GetOrCreateBrowserAsync(CancellationToken cancellationToken)
-    {
-        if (_browser is { IsConnected: true })
-        {
-            return _browser;
-        }
-
-        await BrowserLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (_browser is { IsConnected: true })
-            {
-                return _browser;
-            }
-
-            _playwright ??= await Playwright.CreateAsync();
-            _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-            {
-                Headless = true
-            });
-
-            return _browser;
-        }
-        finally
-        {
-            BrowserLock.Release();
-        }
-    }
-
     private static string DetectImageMimeType(byte[] bytes)
     {
         if (bytes.Length >= 8 &&
             bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
-        {
             return "image/png";
-        }
 
         if (bytes.Length >= 12 &&
             bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
             bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
-        {
             return "image/webp";
-        }
 
         return "image/jpeg";
     }
-
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

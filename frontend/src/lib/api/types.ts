@@ -278,7 +278,7 @@ export interface ExportJobStatusResponse {
 export interface PublicResumeResponse {
     slug: string;
     title: string;
-    templateId: string;
+    templateId?: string | null;
     content: unknown;
     colorScheme?: string | null;
     fontFamily?: string | null;

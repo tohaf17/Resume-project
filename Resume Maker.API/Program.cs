@@ -18,7 +18,6 @@ builder.Services.AddControllers();
 builder.Services.AddOutputCache(options => options.AddPolicy("public-content", policy =>
     policy.Expire(TimeSpan.FromMinutes(5)).Tag("public-content")));
 
-// Конфігурація підключення до бази даних
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IResumeService, ResumeService>();
 
@@ -100,7 +99,6 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Конфігурація Rate Limiter
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -160,7 +158,6 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
-// Конфігурація TelegramBotOptions та сервісів видалення акаунта
 builder.Services.Configure<TelegramBotOptions>(
     builder.Configuration.GetSection(TelegramBotOptions.SectionName));
 
@@ -191,16 +188,70 @@ using (var scope = app.Services.CreateScope())
         });
         await dbContext.SaveChangesAsync();
     }
+
+    if (!await dbContext.TariffPlans.AnyAsync(p => p.IsActive && p.Price > 0))
+    {
+        var now = DateTime.UtcNow;
+        var allFeatures = await dbContext.Features.ToListAsync();
+        var existingPro = await dbContext.TariffPlans
+            .Include(p => p.Features)
+            .FirstOrDefaultAsync(p => p.Name == "Pro");
+
+        if (existingPro is not null)
+        {
+            existingPro.IsActive = true;
+            existingPro.Price = existingPro.Price > 0 ? existingPro.Price : 199m;
+            existingPro.Currency = string.IsNullOrWhiteSpace(existingPro.Currency) ? "UAH" : existingPro.Currency;
+            existingPro.DurationDays = existingPro.DurationDays > 0 ? existingPro.DurationDays : 30;
+            existingPro.UpdatedAt = now;
+
+            var linkedFeatureIds = existingPro.Features.Select(f => f.FeatureId).ToHashSet();
+            foreach (var feature in allFeatures.Where(f => !linkedFeatureIds.Contains(f.Id)))
+            {
+                existingPro.Features.Add(new TariffPlanFeature
+                {
+                    TariffPlanId = existingPro.Id,
+                    FeatureId = feature.Id,
+                    Feature = feature
+                });
+            }
+        }
+        else
+        {
+            var proPlan = new TariffPlan
+            {
+                Id = Guid.NewGuid(),
+                Name = "Pro",
+                Price = 199m,
+                Currency = "UAH",
+                DurationDays = 30,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            dbContext.TariffPlans.Add(proPlan);
+            foreach (var feature in allFeatures)
+            {
+                proPlan.Features.Add(new TariffPlanFeature
+                {
+                    TariffPlanId = proPlan.Id,
+                    FeatureId = feature.Id,
+                    Feature = feature
+                });
+            }
+        }
+
+        await dbContext.SaveChangesAsync();
+    }
 }
 
-// Configure the HTTP request pipeline.
 app.UseHttpsRedirection();
 app.UseCors("PublicApiPolicy");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Блокування створення та зміни записів для акаунтів, запланованих до видалення
 app.Use(async (context, next) =>
 {
     if (context.User.Identity?.IsAuthenticated == true &&
@@ -210,7 +261,6 @@ app.Use(async (context, next) =>
     {
         var path = context.Request.Path.Value ?? string.Empty;
 
-        // Пропускаємо повторний ідемпотентний DELETE /api/account (поверне існуючий requestId)
         if (!path.Equals("/api/account", StringComparison.OrdinalIgnoreCase))
         {
             var userIdClaim = context.User.FindFirstValue(ClaimTypes.NameIdentifier);

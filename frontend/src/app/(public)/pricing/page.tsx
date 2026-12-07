@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { PlanActionButton } from './PlanActionButton';
 import {
     Badge,
     Button,
@@ -28,7 +29,7 @@ export default async function PricingPage() {
         publicServerApi.getStaticPage('pricing'),
     ]);
 
-    const activePlans = (plans ?? []).filter((p) => p.isActive);
+    const activePlans = (plans ?? []).filter((p) => p.isActive && p.price > 0);
 
     return (
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
@@ -53,60 +54,56 @@ export default async function PricingPage() {
                     }
                 />
             ) : (
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                    {activePlans.map((plan) => {
-                        const isFree = plan.price === 0;
-                        return (
-                            <Card key={plan.id} className="flex flex-col justify-between">
-                                <div>
-                                    <CardHeader>
-                                        <div className="flex items-center justify-between gap-2">
-                                            <CardTitle className="text-xl">{plan.name}</CardTitle>
-                                            {!isFree && <Badge variant="primary">Pro</Badge>}
-                                        </div>
-                                        <CardDescription>
-                                            {plan.durationDays > 0
-                                                ? `Термін дії: ${plan.durationDays} днів`
-                                                : 'Базовий доступ'}
-                                        </CardDescription>
-                                    </CardHeader>
-
-                                    <div className="my-4 flex items-baseline gap-1">
-                                        <span className="text-3xl font-bold text-text">
-                                            {isFree ? '0' : plan.price}
-                                        </span>
-                                        <span className="text-sm text-text-muted">
-                                            {isFree ? 'UAH / безкоштовно' : plan.currency}
-                                        </span>
+                <div
+                    className={
+                        activePlans.length === 1
+                            ? 'mx-auto grid max-w-md grid-cols-1 gap-6'
+                            : 'grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3'
+                    }
+                >
+                    {activePlans.map((plan) => (
+                        <Card key={plan.id} className="flex flex-col justify-between">
+                            <div>
+                                <CardHeader>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <CardTitle className="text-xl">{plan.name}</CardTitle>
+                                        <Badge variant="primary">Pro</Badge>
                                     </div>
+                                    <CardDescription>
+                                        {plan.durationDays > 0
+                                            ? `Термін дії: ${plan.durationDays} днів`
+                                            : 'Базовий доступ'}
+                                    </CardDescription>
+                                </CardHeader>
 
-                                    <CardContent>
-                                        <ul className="flex flex-col gap-2.5 text-sm">
-                                            {plan.features.map((feat) => (
-                                                <li key={feat.id} className="flex items-start gap-2">
-                                                    <span className="mt-0.5 text-success font-bold" aria-hidden="true">
-                                                        ✓
-                                                    </span>
-                                                    <span>{feat.name}</span>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </CardContent>
+                                <div className="my-4 flex items-baseline gap-1">
+                                    <span className="text-3xl font-bold text-text">
+                                        {plan.price}
+                                    </span>
+                                    <span className="text-sm text-text-muted">
+                                        {plan.currency}
+                                    </span>
                                 </div>
 
-                                <CardFooter>
-                                    <Link
-                                        href={isFree ? '/templates' : '/auth/login?returnUrl=/dashboard/billing'}
-                                        className="w-full"
-                                    >
-                                        <Button fullWidth variant={isFree ? 'outline' : 'primary'}>
-                                            {isFree ? 'Почати безкоштовно' : 'Обрати план'}
-                                        </Button>
-                                    </Link>
-                                </CardFooter>
-                            </Card>
-                        );
-                    })}
+                                <CardContent>
+                                    <ul className="flex flex-col gap-2.5 text-sm">
+                                        {plan.features.map((feat) => (
+                                            <li key={feat.id} className="flex items-start gap-2">
+                                                <span className="mt-0.5 font-bold text-success" aria-hidden="true">
+                                                    ✓
+                                                </span>
+                                                <span>{feat.name}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </CardContent>
+                            </div>
+
+                            <CardFooter>
+                                <PlanActionButton isFree={false} />
+                            </CardFooter>
+                        </Card>
+                    ))}
                 </div>
             )}
         </div>

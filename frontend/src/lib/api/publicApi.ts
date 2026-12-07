@@ -62,5 +62,9 @@ export function resolveTemplatePreviewUrl(rawUrl: string | null | undefined): st
     if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
         return rawUrl;
     }
-    return `${API_BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+    const normalized = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
+    if (normalized.startsWith('/images/templates/') || normalized.startsWith('/templates/')) {
+        return normalized;
+    }
+    return `${API_BASE_URL}${normalized}`;
 }

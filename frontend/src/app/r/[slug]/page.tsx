@@ -8,6 +8,7 @@ import {
     normalizeResumeContent,
     normalizeResumeLanguage,
 } from '@/features/resume-editor/resumeSchema';
+import { publicServerApi } from '@/lib/api/publicApi';
 import { fetchPublicResumeServer } from '@/lib/api/resumeApi';
 
 export const dynamic = 'force-dynamic';
@@ -59,7 +60,10 @@ export default async function PublicResumeViewerPage({
     params: Promise<{ slug: string }>;
 }) {
     const { slug } = await params;
-    const result = await fetchPublicResumeServer(slug);
+    const [result, templates] = await Promise.all([
+        fetchPublicResumeServer(slug),
+        publicServerApi.getTemplates(),
+    ]);
 
     if (result.status === 'not_found') {
         notFound();
@@ -73,6 +77,13 @@ export default async function PublicResumeViewerPage({
     const content = normalizeResumeContent(resume.content);
     const blocksOrder = normalizeBlocksOrder(resume.blocksOrder);
     const language = normalizeResumeLanguage(resume.language);
+
+    const matchedTemplate = (templates ?? []).find((t) => t.id === resume.templateId);
+    const isTwoColumn = Boolean(
+        matchedTemplate &&
+        (matchedTemplate.isPremium ||
+            /двоколонк|two-column|modern/i.test(matchedTemplate.name))
+    );
 
     return (
         <div className="min-h-screen bg-slate-100 text-slate-900 print:bg-white">
@@ -106,6 +117,8 @@ export default async function PublicResumeViewerPage({
                     fontFamily={resume.fontFamily}
                     language={language}
                     photoUrl={resume.photoUrl}
+                    templateId={resume.templateId}
+                    isTwoColumn={isTwoColumn}
                 />
             </main>
         </div>

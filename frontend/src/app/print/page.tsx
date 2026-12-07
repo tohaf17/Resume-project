@@ -1,11 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { publicClientApi } from '@/lib/api/publicApi';
 import type { ResumeBlockKey, ResumeContent } from '@/lib/api/types';
 import { ResumePreview } from '@/features/resume-editor/ResumePreview';
 import { DEFAULT_BLOCKS_ORDER } from '@/features/resume-editor/resumeSchema';
 
 interface PrintPayload {
+    templateId?: string | null;
+    isTwoColumn?: boolean;
     title?: string;
     contentJson?: string;
     colorScheme?: string | null;
@@ -87,9 +90,48 @@ function normalizeLanguage(lang?: string | null): 'uk' | 'en' | 'pl' {
 
 export default function PrintResumePage() {
     const [payload, setPayload] = useState<PrintPayload | null>(null);
+    const [resolvedTwoColumn, setResolvedTwoColumn] = useState(false);
+    const [isReady, setIsReady] = useState(false);
 
     useEffect(() => {
-        setPayload(window.__RESUME_PRINT_PAYLOAD__ ?? {});
+        const raw = window.__RESUME_PRINT_PAYLOAD__ ?? {};
+        setPayload(raw);
+
+        if (typeof raw.isTwoColumn === 'boolean') {
+            setResolvedTwoColumn(raw.isTwoColumn);
+            setIsReady(true);
+            return;
+        }
+
+        if (!raw.templateId) {
+            setResolvedTwoColumn(false);
+            setIsReady(true);
+            return;
+        }
+
+        let cancelled = false;
+        publicClientApi
+            .getTemplates()
+            .then((templates) => {
+                if (cancelled) return;
+                const matched = templates.find((t) => t.id === raw.templateId);
+                const isProLayout = Boolean(
+                    matched &&
+                    (matched.isPremium ||
+                        /двоколонк|two-column|modern/i.test(matched.name))
+                );
+                setResolvedTwoColumn(isProLayout);
+            })
+            .catch(() => {
+                if (!cancelled) setResolvedTwoColumn(false);
+            })
+            .finally(() => {
+                if (!cancelled) setIsReady(true);
+            });
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     if (!payload) {
@@ -103,31 +145,67 @@ export default function PrintResumePage() {
     return (
         <>
             <style>{`
-                @media print {
-                    body {
-                        background: #ffffff !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                    }
-                    header:not(#resume-print-area header),
-                    nav,
-                    footer {
-                        display: none !important;
-                    }
-                    #resume-print-area .rounded-full:has(> img) {
-                        aspect-ratio: 1 / 1 !important;
-                        align-self: flex-start !important;
-                        flex-shrink: 0 !important;
-                    }
-                    #resume-print-area .rounded-full img,
-                    #resume-print-area img.rounded-full {
-                        border-radius: 9999px !important;
-                        clip-path: circle(50%) !important;
-                    }
-                }
-            `}</style>
+    @page {
+        size: A4 portrait;
+        margin: 0;
+    }
+    @media print {
+        html, body {
+            background: #ffffff !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        header:not(#resume-print-area header),
+        nav,
+        footer {
+            display: none !important;
+        }
+        main[data-resume-ready] {
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        #resume-print-area.grid {
+            width: 210mm !important;
+            min-height: 296.8mm !important;
+            max-width: none !important;
+            margin: 0 !important;
+        }
+        #resume-print-area:not(.grid) {
+            padding: 12mm !important;
+            min-height: 0 !important;
+        }
+        #resume-print-area .rounded-full:has(> img) {
+            aspect-ratio: 1 / 1 !important;
+            align-self: flex-start !important;
+            flex-shrink: 0 !important;
+        }
+        #resume-print-area .rounded-full img,
+        #resume-print-area img.rounded-full {
+            border-radius: 9999px !important;
+            clip-path: circle(50%) !important;
+        }
+        #resume-print-area .rounded-2xl:has(> img) {
+            width: 96px !important;
+            height: 96px !important;
+            aspect-ratio: 1 / 1 !important;
+            flex-shrink: 0 !important;
+            overflow: hidden !important;
+        }
+        #resume-print-area .rounded-2xl img {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+            border-radius: 14px !important;
+            clip-path: inset(0 round 14px) !important;
+        }
+    }
+`}</style>
 
-            <main data-resume-ready="true" className="bg-white min-h-screen">
+            <main
+                data-resume-ready={isReady ? 'true' : undefined}
+                className="bg-white min-h-screen"
+            >
                 <ResumePreview
                     content={content}
                     blocksOrder={blocksOrder}
@@ -135,6 +213,8 @@ export default function PrintResumePage() {
                     fontFamily={payload.fontFamily}
                     language={language}
                     photoUrl={payload.photoUrl}
+                    templateId={payload.templateId}
+                    isTwoColumn={resolvedTwoColumn}
                 />
             </main>
         </>

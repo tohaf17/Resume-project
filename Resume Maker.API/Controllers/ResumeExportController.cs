@@ -35,15 +35,7 @@ public sealed class ResumeExportController(IResumeExportService exportService) :
         if (!TryGetUserId(out var userId))
             return Unauthorized();
 
-        EnqueueExportResponse? result;
-        try
-        {
-            result = await exportService.EnqueueExportAsync(userId, id, ExportFormat.Docx, cancellationToken);
-        }
-        catch (FeatureNotAvailableException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { code = "FEATURE_NOT_AVAILABLE", feature = ex.FeatureCode });
-        }
+        var result = await exportService.EnqueueExportAsync(userId, id, ExportFormat.Docx, cancellationToken);
         if (result is null)
             return NotFound(new { message = "Резюме не знайдено." });
 

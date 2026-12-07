@@ -924,6 +924,7 @@ export function ResumeEditorWorkspace({
                         fontFamily={state.fontFamily}
                         language={state.language}
                         photoUrl={state.photoUrl}
+                        templateId={state.templateId}
                     />
                 </section>
             </div>
