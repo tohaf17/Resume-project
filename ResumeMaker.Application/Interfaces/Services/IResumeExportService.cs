@@ -1,4 +1,4 @@
-﻿using ResumeMaker.Application.DTOs.Export;
+using ResumeMaker.Application.DTOs.Export;
 using ResumeMaker.Domain.Entities;
 
 namespace ResumeMaker.Application.Interfaces.Services;
