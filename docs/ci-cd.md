@@ -24,7 +24,7 @@ Add these environment variables:
 - `GCP_RUNTIME_SERVICE_ACCOUNT`
 - `GCP_BACKEND_SERVICE`, `GCP_FRONTEND_SERVICE` (empty until the frontend service exists)
 - `NEON_DATABASE_SECRET_NAME` if the Cloud Run service reads the database string from Secret Manager
-- `BACKEND_HEALTH_URL`, `NEXT_PUBLIC_API_URL`
+- `NEXT_PUBLIC_API_URL`
 
 The Google service account must be bound to GitHub Actions through Workload Identity Federation and have only the permissions required for Artifact Registry push and Cloud Run deployment. No service-account key is stored in workflow YAML.
 
@@ -38,4 +38,4 @@ europe-west1-docker.pkg.dev/my-project/resume-images
 
 The Cloud Run runtime service account must also be allowed to pull images from this Artifact Registry repository and access the required Secret Manager secrets and Cloud Storage bucket.
 
-The workflows combine `GCP_REGION`, `GCP_PROJECT_ID` and `GCP_ARTIFACT_REGISTRY` into the full image prefix and configure Docker authentication for the regional Artifact Registry host automatically.
+The workflows combine `GCP_REGION`, `GCP_PROJECT_ID` and `GCP_ARTIFACT_REGISTRY` into the full image prefix and configure Docker authentication for the regional Artifact Registry host automatically. After deployment, the production workflow resolves the backend URL with `gcloud run services describe` and checks `/health/live` and `/health/ready`; no health URL variable is required.
