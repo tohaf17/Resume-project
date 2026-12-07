@@ -14,7 +14,8 @@ public sealed class ActivityLogService(AppDbContext dbContext) : IActivityLogSer
     {
         "RegistrationPromptShown", "RegistrationCompleted", "ResumeCreated", "ResumeExported",
         "TemplateCreated", "TemplateUpdated", "TemplateDeleted", "PaymentReceived",
-        "IntegrationConnected", "IntegrationDisconnected", "ExportAudit"
+        "IntegrationConnected", "IntegrationDisconnected", "ExportAudit",
+        "LinkedInProfileImported", "ResumeExportedToGoogleDrive"
     };
 
     public async Task<ActivityLogPageResponse> GetPageAsync(ActivityLogQueryRequest request, CancellationToken cancellationToken = default)

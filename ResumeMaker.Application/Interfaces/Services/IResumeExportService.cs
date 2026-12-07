@@ -11,6 +11,16 @@ public interface IResumeExportService
         ExportFormat format,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Queues an export to the user's own Google Drive. Returns null if the resume is missing or foreign.
+    /// </summary>
+    Task<EnqueueExportResponse?> EnqueueGoogleDriveExportAsync(
+        Guid userId,
+        Guid resumeId,
+        ExportFormat format,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
+
     Task<ExportJobStatusResponse?> GetJobStatusAsync(
         Guid userId,
         Guid resumeId,

@@ -5,8 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ResumeMaker.Application.DTOs.Export;
+using ResumeMaker.Application.Exceptions;
 using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
+using ResumeMaker.Domain.Enums;
 using ResumeMaker.Infrastructure.Persistence;
 
 namespace ResumeMaker.Infrastructure.Services;
@@ -143,6 +145,58 @@ public sealed class ResumeExportWorker(
 
                 var fileKey = $"exports/{job.ResumeId}/{job.Id}.{ext}";
 
+                if (job.Destination == ExportDestination.GoogleDrive)
+                {
+                    var integrationService = scope.ServiceProvider.GetRequiredService<IOAuthIntegrationService>();
+                    var providerClient = scope.ServiceProvider.GetRequiredService<IOAuthProviderClient>();
+
+                    var (_, accessToken) = await integrationService.GetValidUserAccessTokenAsync(
+                        job.UserId, IntegrationProvider.GoogleDrive, cancellationToken);
+
+                    // Look up by job id first so a retried attempt never creates a duplicate Drive file.
+                    var uploaded = await providerClient.FindGoogleDriveFileByJobIdAsync(accessToken, job.Id, cancellationToken)
+                        ?? await providerClient.UploadGoogleDriveFileAsync(
+                            accessToken,
+                            BuildDriveFileName(snapshot.Title, ext),
+                            mime,
+                            fileBytes,
+                            job.Id,
+                            cancellationToken);
+
+                    stopwatch.Stop();
+
+                    job.DriveFileId = uploaded.FileId;
+                    job.DriveWebViewLink = uploaded.WebViewLink;
+                    job.Status = ExportStatus.Completed;
+                    job.CompletedAt = DateTime.UtcNow;
+                    job.ErrorCode = null;
+                    job.ErrorMessage = null;
+                    await dbContext.SaveChangesAsync(cancellationToken);
+
+                    var activityLog = scope.ServiceProvider.GetService<IActivityLogService>();
+                    if (activityLog is not null)
+                    {
+                        await activityLog.PublishAsync(
+                            "ResumeExportedToGoogleDrive",
+                            job.UserId,
+                            "User",
+                            new Dictionary<string, string?>
+                            {
+                                ["provider"] = "google-drive",
+                                ["format"] = ext,
+                                ["jobId"] = job.Id.ToString(),
+                                ["resumeId"] = job.ResumeId.ToString()
+                            },
+                            eventId: job.Id,
+                            cancellationToken: cancellationToken);
+                    }
+
+                    logger.LogInformation(
+                        "Export job {JobId} ({Format}) uploaded to Google Drive. GenerationMs={GenerationMs:F0}",
+                        job.Id, job.Format, stopwatch.Elapsed.TotalMilliseconds);
+                    return;
+                }
+
                 await using var artifactStream = new MemoryStream(fileBytes);
                 await blobStorageService.UploadAsync(fileKey, artifactStream, mime, cancellationToken);
 
@@ -168,15 +222,24 @@ public sealed class ResumeExportWorker(
         catch (Exception ex)
         {
             stopwatch.Stop();
-            var errorCode = ex is ExportProcessingException epe ? epe.ErrorCode : "EXPORT_GENERATION_ERROR";
-            var safeMessage = ex is ExportProcessingException ? ex.Message : "Document generation failed.";
+            var errorCode = ex switch
+            {
+                ExportProcessingException epe => epe.ErrorCode,
+                IntegrationConflictException ice => ice.ErrorCode,
+                IntegrationUnavailableException iue => iue.ErrorCode,
+                _ => "EXPORT_GENERATION_ERROR"
+            };
+            var safeMessage = ex is ExportProcessingException or IntegrationConflictException or IntegrationUnavailableException
+                ? ex.Message
+                : "Document generation failed.";
+            var isRetryable = errorCode is not ("UNSUPPORTED_FORMAT" or "INTEGRATION_RECONNECT_REQUIRED" or "INTEGRATION_DISABLED");
 
             logger.LogWarning(
                 ex,
                 "Export job {JobId} failed on attempt {Attempt}/{MaxAttempts} with ErrorCode={ErrorCode}",
                 job.Id, job.AttemptCount, MaxAttempts, errorCode);
 
-            if (job.AttemptCount < MaxAttempts && errorCode != "UNSUPPORTED_FORMAT")
+            if (job.AttemptCount < MaxAttempts && isRetryable)
             {
                 job.Status = ExportStatus.Queued;
                 job.ErrorCode = errorCode;
@@ -193,6 +256,15 @@ public sealed class ResumeExportWorker(
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
         }
+    }
+
+    private static string BuildDriveFileName(string? title, string ext)
+    {
+        var baseName = string.IsNullOrWhiteSpace(title) ? "resume" : title.Trim();
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(baseName.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+        if (cleaned.Length > 100) cleaned = cleaned[..100];
+        return $"{cleaned}.{ext}";
     }
 
     private async Task<Stream?> OpenPhotoStreamSafeAsync(string blobKey, CancellationToken cancellationToken)

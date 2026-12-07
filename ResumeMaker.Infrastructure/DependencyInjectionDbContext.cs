@@ -62,6 +62,7 @@ namespace ResumeMaker.Infrastructure
                 client.Timeout = TimeSpan.FromSeconds(15);
             });
             services.AddScoped<IOAuthIntegrationService, OAuthIntegrationService>();
+            services.AddScoped<ILinkedInImportService, LinkedInImportService>();
             return services;
         }
     }
