@@ -260,3 +260,7 @@ app.MapGet("/health/ready", async (AppDbContext dbContext, CancellationToken can
     return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 });
 app.Run();
+
+public partial class Program
+{
+}

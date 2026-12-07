@@ -57,9 +57,15 @@ public sealed class PaymentService(
             var now = timeProvider.GetUtcNow().UtcDateTime;
             payment = new Payment
             {
-                Id = Guid.NewGuid(), UserId = userId, TariffPlanId = plan.Id,
-                Amount = plan.Price, Currency = plan.Currency, Status = PaymentStatus.Pending,
-                CreatedAt = now, UpdatedAt = now, DurationDaysSnapshot = plan.DurationDays,
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                TariffPlanId = plan.Id,
+                Amount = plan.Price,
+                Currency = plan.Currency,
+                Status = PaymentStatus.Pending,
+                CreatedAt = now,
+                UpdatedAt = now,
+                DurationDaysSnapshot = plan.DurationDays,
                 TariffNameSnapshot = plan.Name,
                 IdempotencyKey = idempotencyKey.Trim()
             };
@@ -229,8 +235,12 @@ public sealed class PaymentService(
                 foreach (var other in otherSubscriptions) other.Status = SubscriptionStatus.Cancelled;
                 subscription = new Subscription
                 {
-                    Id = Guid.NewGuid(), UserId = payment.UserId, TariffPlanId = payment.TariffPlanId,
-                    Status = SubscriptionStatus.Active, StartedAt = now, ExpiresAt = now.AddDays(payment.DurationDaysSnapshot)
+                    Id = Guid.NewGuid(),
+                    UserId = payment.UserId,
+                    TariffPlanId = payment.TariffPlanId,
+                    Status = SubscriptionStatus.Active,
+                    StartedAt = now,
+                    ExpiresAt = now.AddDays(payment.DurationDaysSnapshot)
                 };
                 dbContext.Subscriptions.Add(subscription);
             }
@@ -279,7 +289,7 @@ public sealed class PaymentService(
             if (pair[0] == "t") long.TryParse(pair[1], out timestamp);
             if (pair[0] == "v1") signatures.Add(pair[1]);
         }
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var now = timeProvider.GetUtcNow().ToUnixTimeSeconds();
         if (timestamp <= 0 || Math.Abs(now - timestamp) > _stripeOptions.WebhookToleranceSeconds) return false;
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_stripeOptions.WebhookSecret));
         var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{timestamp}.{body}"))).ToLowerInvariant();

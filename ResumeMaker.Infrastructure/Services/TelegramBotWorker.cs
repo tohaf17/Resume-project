@@ -39,6 +39,12 @@ public class TelegramBotWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (string.IsNullOrWhiteSpace(_botOptions.Token))
+        {
+            _logger.LogWarning("TelegramBot:Token is not configured; Telegram polling is disabled.");
+            return;
+        }
+
         _botClient ??= new TelegramBotClient(_botOptions.Token);
 
         var receiverOptions = new ReceiverOptions
