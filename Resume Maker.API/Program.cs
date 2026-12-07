@@ -172,7 +172,8 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await dbContext.Database.MigrateAsync();
+    if (builder.Configuration.GetValue("Database:ApplyMigrationsOnStartup", builder.Environment.IsDevelopment()))
+        await dbContext.Database.MigrateAsync();
     var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
 
     var adminEmail = builder.Configuration["AdminBootstrap:Email"];
@@ -239,4 +240,23 @@ app.Use(async (context, next) =>
 
 app.UseOutputCache();
 app.MapControllers();
+app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health/ready", async (AppDbContext dbContext, CancellationToken cancellationToken) =>
+{
+    try
+    {
+        if (await dbContext.Database.CanConnectAsync(cancellationToken))
+            return Results.Ok(new { status = "ready" });
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch
+    {
+        // Do not expose dependency details from the readiness endpoint.
+    }
+
+    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+});
 app.Run();
