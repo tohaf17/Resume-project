@@ -1,0 +1,105 @@
+name: Backend CI
+
+on:
+  pull_request:
+    paths:
+      - '**/*.cs'
+      - '**/*.csproj'
+      - '**/*.slnx'
+      - '**/*.json'
+      - 'global.json'
+      - 'Dockerfile'
+      - '.github/workflows/backend-ci.yml'
+  push:
+    branches: [master, fixBug, 'EPIC-*']
+    paths:
+      - '**/*.cs'
+      - '**/*.csproj'
+      - '**/*.slnx'
+      - '**/*.json'
+      - 'global.json'
+      - 'Dockerfile'
+      - '.github/workflows/backend-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Backend tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+
+      - name: Restore
+        run: dotnet restore "Resume Maker.slnx"
+
+      - name: Build Release
+        run: dotnet build "Resume Maker.slnx" --configuration Release --no-restore
+
+      - name: Test with coverage
+        if: runner.os == 'Linux'
+        run: >-
+          dotnet test "Resume Maker.slnx"
+          --configuration Release
+          --no-build
+          --logger "trx;LogFileName=backend-tests.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory TestResults
+
+      - name: Test
+        if: runner.os != 'Linux'
+        run: >-
+          dotnet test "Resume Maker.slnx"
+          --configuration Release
+          --no-build
+          --logger "trx;LogFileName=backend-tests.trx"
+
+      - name: Upload backend test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results-${{ matrix.os }}
+          path: TestResults/
+          if-no-files-found: ignore
+
+  format:
+    name: Backend format check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+      - name: Restore
+        run: dotnet restore "Resume Maker.slnx"
+      - name: Verify formatting
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="${{ github.event.before }}"
+          fi
+          if [[ "$base" =~ ^0+$ ]]; then base="HEAD^"; fi
+          mapfile -d '' files < <(git diff --name-only -z "$base" "$GITHUB_SHA" -- '*.cs')
+          if ((${#files[@]})); then
+            dotnet format "Resume Maker.slnx" whitespace --verify-no-changes --no-restore --include "${files[@]}"
+          else
+            echo "No C# files changed; format check skipped."
+          fi
