@@ -24,9 +24,30 @@ env:
   SOURCE_SHA: ${{ inputs.source_sha || github.event.workflow_run.head_sha }}
 
 jobs:
-  migrate:
-    name: Apply database migrations once
+  validate:
+    name: Validate staging configuration
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Check required GCP configuration
+        env:
+          GCP_ARTIFACT_REGISTRY: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          BACKEND_SERVICE_NAME: ${{ vars.BACKEND_SERVICE_NAME }}
+          BACKEND_HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          for value in GCP_ARTIFACT_REGISTRY GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT BACKEND_SERVICE_NAME BACKEND_HEALTH_URL NEON_DATABASE_URL; do
+            if [[ -z "${!value}" ]]; then echo "Missing staging configuration: $value"; exit 1; fi
+          done
+
+  migrate:
+    name: Apply Neon migrations once
+    needs: validate
     runs-on: ubuntu-latest
     environment: staging
     steps:
@@ -36,51 +57,52 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.401
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Build migration bundle
-        shell: bash
+      - name: Build PostgreSQL migration bundle
         run: |
-          dotnet tool install --global dotnet-ef --version 10.0.5
+          dotnet tool install --global dotnet-ef --version 10.0.15
           dotnet restore "Resume Maker.slnx"
           dotnet ef migrations bundle \
             --project "ResumeMaker.Infrastructure/ResumeMaker.Infrastructure.csproj" \
             --startup-project "Resume Maker.API/ResumeMaker.API.csproj" \
             --configuration Release --self-contained -r linux-x64 \
             --output ./artifacts/efbundle
-      - name: Run migration bundle
-        shell: bash
+      - name: Apply migration bundle to Neon
         env:
-          AZURE_SQL_CONNECTION_STRING: ${{ secrets.AZURE_SQL_CONNECTION_STRING }}
-        run: ./artifacts/efbundle --connection "$AZURE_SQL_CONNECTION_STRING"
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: ./artifacts/efbundle --connection "$NEON_DATABASE_URL"
 
   deploy:
-    name: Deploy staging App Services
+    name: Deploy staging Cloud Run services
     needs: migrate
     runs-on: ubuntu-latest
     environment: staging
     steps:
-      - uses: azure/login@v2
+      - uses: google-github-actions/auth@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Deploy backend image
-        uses: azure/webapps-deploy@v3
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
         with:
-          app-name: ${{ vars.BACKEND_APP_NAME }}
-          images: ${{ vars.ACR_LOGIN_SERVER }}/resume-backend:${{ env.SOURCE_SHA }}
-      - name: Deploy frontend image when configured
-        if: vars.FRONTEND_APP_NAME != ''
-        uses: azure/webapps-deploy@v3
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Deploy backend to Cloud Run
+        uses: google-github-actions/deploy-cloudrun@v2
         with:
-          app-name: ${{ vars.FRONTEND_APP_NAME }}
-          images: ${{ vars.ACR_LOGIN_SERVER }}/resume-frontend:${{ env.SOURCE_SHA }}
+          service: ${{ vars.BACKEND_SERVICE_NAME }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ env.SOURCE_SHA }}
+          flags: >-
+            --port=8080 --min=0 --max=1
+            --set-env-vars=Database__ApplyMigrationsOnStartup=false
+            --set-secrets=ConnectionStrings__DefaultConnection=${{ vars.NEON_DATABASE_SECRET_NAME }}:latest
+      - name: Deploy frontend to Cloud Run when configured
+        if: vars.FRONTEND_SERVICE_NAME != ''
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ vars.FRONTEND_SERVICE_NAME }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
+          flags: --port=8080 --min=0 --max=1
       - name: Verify backend health
-        shell: bash
         run: |
           curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_HEALTH_URL }}/health/live"
           curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_HEALTH_URL }}/health/ready"
