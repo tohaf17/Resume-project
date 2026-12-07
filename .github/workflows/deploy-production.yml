@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Immutable image SHA to release (must already exist in ACR)
+        description: Immutable image SHA to release (must already exist in Artifact Registry)
         required: true
         type: string
 
@@ -18,11 +18,31 @@ concurrency:
 
 env:
   SOURCE_SHA: ${{ inputs.source_sha }}
-  DEPLOY_SLOT: ${{ vars.DEPLOY_SLOT || 'staging' }}
 
 jobs:
+  validate:
+    name: Validate production configuration
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check required GCP configuration
+        env:
+          GCP_ARTIFACT_REGISTRY: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          BACKEND_SERVICE_NAME: ${{ vars.BACKEND_SERVICE_NAME }}
+          BACKEND_HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          for value in GCP_ARTIFACT_REGISTRY GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT BACKEND_SERVICE_NAME BACKEND_HEALTH_URL NEON_DATABASE_URL; do
+            if [[ -z "${!value}" ]]; then echo "Missing production configuration: $value"; exit 1; fi
+          done
+
   migrate:
-    name: Apply production migrations once
+    name: Apply production Neon migrations once
+    needs: validate
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -32,15 +52,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.401
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Build and run migration bundle
-        shell: bash
+      - name: Build and run PostgreSQL migration bundle
         env:
-          AZURE_SQL_CONNECTION_STRING: ${{ secrets.AZURE_SQL_CONNECTION_STRING }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           dotnet tool install --global dotnet-ef --version 10.0.5
           dotnet restore "Resume Maker.slnx"
@@ -49,71 +63,40 @@ jobs:
             --startup-project "Resume Maker.API/ResumeMaker.API.csproj" \
             --configuration Release --self-contained -r linux-x64 \
             --output ./artifacts/efbundle
-          ./artifacts/efbundle --connection "$AZURE_SQL_CONNECTION_STRING"
+          ./artifacts/efbundle --connection "$NEON_DATABASE_URL"
 
-  deploy-slot:
-    name: Deploy release to production slot
+  deploy:
+    name: Deploy production Cloud Run services
     needs: migrate
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: azure/login@v2
+      - uses: google-github-actions/auth@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Configure backend slot image
-        shell: bash
-        run: |
-          az webapp config container set \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --name "${{ vars.BACKEND_APP_NAME }}" \
-            --slot "$DEPLOY_SLOT" \
-            --container-image-name "${{ vars.ACR_LOGIN_SERVER }}/resume-backend:${SOURCE_SHA}" \
-            --enable-app-service-storage false
-      - name: Configure frontend slot image when configured
-        if: vars.FRONTEND_APP_NAME != ''
-        shell: bash
-        run: |
-          az webapp config container set \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --name "${{ vars.FRONTEND_APP_NAME }}" \
-            --slot "$DEPLOY_SLOT" \
-            --container-image-name "${{ vars.ACR_LOGIN_SERVER }}/resume-frontend:${SOURCE_SHA}" \
-            --enable-app-service-storage false
-      - name: Smoke-test release slot
-        shell: bash
-        run: curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_SLOT_HEALTH_URL }}/health/live"
-      - name: Swap release slot into production
-        shell: bash
-        run: |
-          az webapp deployment slot swap \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --name "${{ vars.BACKEND_APP_NAME }}" \
-            --slot "$DEPLOY_SLOT" --target-slot production
-          if [[ -n "${{ vars.FRONTEND_APP_NAME }}" ]]; then
-            az webapp deployment slot swap \
-              --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-              --name "${{ vars.FRONTEND_APP_NAME }}" \
-              --slot "$DEPLOY_SLOT" --target-slot production
-          fi
-
-  rollback:
-    name: Roll back production images
-    needs: deploy-slot
-    if: failure() && vars.BACKEND_ROLLBACK_IMAGE != ''
-    runs-on: ubuntu-latest
-    environment: production
-    steps:
-      - uses: azure/login@v2
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Restore last known good backend image
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Deploy backend revision
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ vars.BACKEND_SERVICE_NAME }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ env.SOURCE_SHA }}
+          flags: >-
+            --port=8080 --min=0 --max=1
+            --set-env-vars=Database__ApplyMigrationsOnStartup=false
+            --set-secrets=ConnectionStrings__DefaultConnection=${{ vars.NEON_DATABASE_SECRET_NAME }}:latest
+      - name: Deploy frontend revision when configured
+        if: vars.FRONTEND_SERVICE_NAME != ''
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ vars.FRONTEND_SERVICE_NAME }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
+          flags: --port=8080 --min=0 --max=1
+      - name: Verify production health
         run: |
-          az webapp config container set \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --name "${{ vars.BACKEND_APP_NAME }}" \
-            --container-image-name "${{ vars.BACKEND_ROLLBACK_IMAGE }}" \
-            --enable-app-service-storage false
+          curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_HEALTH_URL }}/health/live"
+          curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_HEALTH_URL }}/health/ready"
