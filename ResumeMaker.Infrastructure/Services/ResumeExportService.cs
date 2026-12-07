@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Application.DTOs.Export;
 using ResumeMaker.Application.Exceptions;

@@ -1,4 +1,4 @@
-﻿using ResumeMaker.Domain.Enums;
+using ResumeMaker.Domain.Enums;
 
 namespace ResumeMaker.Domain.Entities;
 

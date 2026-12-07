@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Persistence.Configurations;
 using System;

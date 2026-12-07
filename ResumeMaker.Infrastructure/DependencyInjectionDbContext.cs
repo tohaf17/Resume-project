@@ -57,6 +57,11 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IPaymentService, PaymentService>();
             services.AddScoped<IActivityLogService, ActivityLogService>();
             services.AddHostedService<SubscriptionExpirationBackgroundService>();
+            services.AddHttpClient<IOAuthProviderClient, HttpOAuthProviderClient>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(15);
+            });
+            services.AddScoped<IOAuthIntegrationService, OAuthIntegrationService>();
             return services;
         }
     }
