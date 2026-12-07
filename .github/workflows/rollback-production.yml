@@ -1,0 +1,36 @@
+name: Roll back production Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      service_name:
+        description: Cloud Run service to roll back
+        required: true
+        type: string
+      revision_name:
+        description: Known-good Cloud Run revision name
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  rollback:
+    name: Restore previous Cloud Run revision
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Route all traffic to known-good revision
+        run: >-
+          gcloud run services update-traffic "${{ inputs.service_name }}"
+          --region "${{ vars.GCP_REGION }}"
+          --to-revisions "${{ inputs.revision_name }}=100"

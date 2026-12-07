@@ -22,7 +22,7 @@ namespace ResumeMaker.Infrastructure
             var connectionString = configuration.GetConnectionString("DefaultConnection");
 
             services.AddDbContext<AppDbContext>(options =>
-                options.UseSqlServer(connectionString));
+                options.UseNpgsql(connectionString));
 
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();

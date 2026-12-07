@@ -1,0 +1,102 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Immutable image SHA to release (must already exist in Artifact Registry)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  SOURCE_SHA: ${{ inputs.source_sha }}
+
+jobs:
+  validate:
+    name: Validate production configuration
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check required GCP configuration
+        env:
+          GCP_ARTIFACT_REGISTRY: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          BACKEND_SERVICE_NAME: ${{ vars.BACKEND_SERVICE_NAME }}
+          BACKEND_HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          for value in GCP_ARTIFACT_REGISTRY GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT BACKEND_SERVICE_NAME BACKEND_HEALTH_URL NEON_DATABASE_URL; do
+            if [[ -z "${!value}" ]]; then echo "Missing production configuration: $value"; exit 1; fi
+          done
+
+  migrate:
+    name: Apply production Neon migrations once
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+      - name: Build and run PostgreSQL migration bundle
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.15
+          dotnet restore "Resume Maker.slnx"
+          dotnet ef migrations bundle \
+            --project "ResumeMaker.Infrastructure/ResumeMaker.Infrastructure.csproj" \
+            --startup-project "Resume Maker.API/ResumeMaker.API.csproj" \
+            --configuration Release --self-contained -r linux-x64 \
+            --output ./artifacts/efbundle
+          ./artifacts/efbundle --connection "$NEON_DATABASE_URL"
+
+  deploy:
+    name: Deploy production Cloud Run services
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Deploy backend revision
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ vars.BACKEND_SERVICE_NAME }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ env.SOURCE_SHA }}
+          flags: >-
+            --port=8080 --min=0 --max=1
+            --set-env-vars=Database__ApplyMigrationsOnStartup=false
+            --set-secrets=ConnectionStrings__DefaultConnection=${{ vars.NEON_DATABASE_SECRET_NAME }}:latest
+      - name: Deploy frontend revision when configured
+        if: vars.FRONTEND_SERVICE_NAME != ''
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ vars.FRONTEND_SERVICE_NAME }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
+          flags: --port=8080 --min=0 --max=1
+      - name: Verify production health
+        run: |
+          curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_HEALTH_URL }}/health/live"
+          curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_HEALTH_URL }}/health/ready"
