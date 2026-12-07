@@ -1,0 +1,119 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Immutable image SHA to release (must already exist in ACR)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  SOURCE_SHA: ${{ inputs.source_sha }}
+  DEPLOY_SLOT: ${{ vars.DEPLOY_SLOT || 'staging' }}
+
+jobs:
+  migrate:
+    name: Apply production migrations once
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and run migration bundle
+        shell: bash
+        env:
+          AZURE_SQL_CONNECTION_STRING: ${{ secrets.AZURE_SQL_CONNECTION_STRING }}
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.5
+          dotnet restore "Resume Maker.slnx"
+          dotnet ef migrations bundle \
+            --project "ResumeMaker.Infrastructure/ResumeMaker.Infrastructure.csproj" \
+            --startup-project "Resume Maker.API/ResumeMaker.API.csproj" \
+            --configuration Release --self-contained -r linux-x64 \
+            --output ./artifacts/efbundle
+          ./artifacts/efbundle --connection "$AZURE_SQL_CONNECTION_STRING"
+
+  deploy-slot:
+    name: Deploy release to production slot
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Configure backend slot image
+        shell: bash
+        run: |
+          az webapp config container set \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.BACKEND_APP_NAME }}" \
+            --slot "$DEPLOY_SLOT" \
+            --container-image-name "${{ vars.ACR_LOGIN_SERVER }}/resume-backend:${SOURCE_SHA}" \
+            --enable-app-service-storage false
+      - name: Configure frontend slot image when configured
+        if: vars.FRONTEND_APP_NAME != ''
+        shell: bash
+        run: |
+          az webapp config container set \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.FRONTEND_APP_NAME }}" \
+            --slot "$DEPLOY_SLOT" \
+            --container-image-name "${{ vars.ACR_LOGIN_SERVER }}/resume-frontend:${SOURCE_SHA}" \
+            --enable-app-service-storage false
+      - name: Smoke-test release slot
+        shell: bash
+        run: curl --fail --retry 10 --retry-delay 10 "${{ vars.BACKEND_SLOT_HEALTH_URL }}/health/live"
+      - name: Swap release slot into production
+        shell: bash
+        run: |
+          az webapp deployment slot swap \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.BACKEND_APP_NAME }}" \
+            --slot "$DEPLOY_SLOT" --target-slot production
+          if [[ -n "${{ vars.FRONTEND_APP_NAME }}" ]]; then
+            az webapp deployment slot swap \
+              --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+              --name "${{ vars.FRONTEND_APP_NAME }}" \
+              --slot "$DEPLOY_SLOT" --target-slot production
+          fi
+
+  rollback:
+    name: Roll back production images
+    needs: deploy-slot
+    if: failure() && vars.BACKEND_ROLLBACK_IMAGE != ''
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Restore last known good backend image
+        run: |
+          az webapp config container set \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.BACKEND_APP_NAME }}" \
+            --container-image-name "${{ vars.BACKEND_ROLLBACK_IMAGE }}" \
+            --enable-app-service-storage false
