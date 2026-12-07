@@ -49,8 +49,8 @@ jobs:
       - name: Configure Docker for Artifact Registry
         if: github.event_name != 'pull_request' && vars.GCP_ARTIFACT_REGISTRY != ''
         env:
-          GCP_ARTIFACT_REGISTRY: ${{ vars.GCP_ARTIFACT_REGISTRY }}
-        run: gcloud auth configure-docker "${GCP_ARTIFACT_REGISTRY%%/*}" --quiet
+          GCP_REGION: ${{ vars.GCP_REGION }}
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
       - name: Build backend for pull requests or local validation
         if: github.event_name == 'pull_request' || vars.GCP_ARTIFACT_REGISTRY == ''
         uses: docker/build-push-action@v6
@@ -68,7 +68,7 @@ jobs:
           context: .
           file: Dockerfile
           push: true
-          tags: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ github.sha }}
+          tags: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -98,8 +98,8 @@ jobs:
       - name: Configure Docker for Artifact Registry
         if: steps.source.outputs.present == 'true' && github.event_name != 'pull_request' && vars.GCP_ARTIFACT_REGISTRY != ''
         env:
-          GCP_ARTIFACT_REGISTRY: ${{ vars.GCP_ARTIFACT_REGISTRY }}
-        run: gcloud auth configure-docker "${GCP_ARTIFACT_REGISTRY%%/*}" --quiet
+          GCP_REGION: ${{ vars.GCP_REGION }}
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
       - name: Build frontend for pull requests or local validation
         if: steps.source.outputs.present == 'true' && (github.event_name == 'pull_request' || vars.GCP_ARTIFACT_REGISTRY == '')
         uses: docker/build-push-action@v6
@@ -121,6 +121,6 @@ jobs:
           push: true
           build-args: |
             NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
-          tags: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ github.sha }}
+          tags: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

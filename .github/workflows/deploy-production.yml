@@ -1,6 +1,10 @@
 name: Deploy production
 
 on:
+  workflow_run:
+    workflows: [Container build and publish]
+    types: [completed]
+    branches: [master]
   workflow_dispatch:
     inputs:
       source_sha:
@@ -17,11 +21,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_SHA: ${{ inputs.source_sha }}
+  SOURCE_SHA: ${{ inputs.source_sha || github.event.workflow_run.head_sha }}
 
 jobs:
   validate:
     name: Validate production configuration
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -32,11 +37,12 @@ jobs:
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-          BACKEND_SERVICE_NAME: ${{ vars.BACKEND_SERVICE_NAME }}
+          GCP_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
+          GCP_BACKEND_SERVICE: ${{ vars.GCP_BACKEND_SERVICE }}
           BACKEND_HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
-          for value in GCP_ARTIFACT_REGISTRY GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT BACKEND_SERVICE_NAME BACKEND_HEALTH_URL NEON_DATABASE_URL; do
+          for value in GCP_ARTIFACT_REGISTRY GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT GCP_RUNTIME_SERVICE_ACCOUNT GCP_BACKEND_SERVICE BACKEND_HEALTH_URL NEON_DATABASE_URL; do
             if [[ -z "${!value}" ]]; then echo "Missing production configuration: $value"; exit 1; fi
           done
 
@@ -81,20 +87,21 @@ jobs:
       - name: Deploy backend revision
         uses: google-github-actions/deploy-cloudrun@v2
         with:
-          service: ${{ vars.BACKEND_SERVICE_NAME }}
+          service: ${{ vars.GCP_BACKEND_SERVICE }}
           region: ${{ vars.GCP_REGION }}
-          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ env.SOURCE_SHA }}
+          image: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ env.SOURCE_SHA }}
           flags: >-
             --port=8080 --min=0 --max=1
+            --service-account=${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
             --set-env-vars=Database__ApplyMigrationsOnStartup=false
             --set-secrets=ConnectionStrings__DefaultConnection=${{ vars.NEON_DATABASE_SECRET_NAME }}:latest
       - name: Deploy frontend revision when configured
-        if: vars.FRONTEND_SERVICE_NAME != ''
+        if: vars.GCP_FRONTEND_SERVICE != ''
         uses: google-github-actions/deploy-cloudrun@v2
         with:
-          service: ${{ vars.FRONTEND_SERVICE_NAME }}
+          service: ${{ vars.GCP_FRONTEND_SERVICE }}
           region: ${{ vars.GCP_REGION }}
-          image: ${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
+          image: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
           flags: --port=8080 --min=0 --max=1
       - name: Verify production health
         run: |
