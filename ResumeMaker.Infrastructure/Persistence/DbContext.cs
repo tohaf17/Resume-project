@@ -33,6 +33,9 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<Payment> Payments => Set<Payment>();
         public DbSet<PaymentWebhookEvent> PaymentWebhookEvents => Set<PaymentWebhookEvent>();
         public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
+        public DbSet<IntegrationConfig> IntegrationConfigs => Set<IntegrationConfig>();
+        public DbSet<IntegrationToken> IntegrationTokens => Set<IntegrationToken>();
+        public DbSet<OAuthState> OAuthStates => Set<OAuthState>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

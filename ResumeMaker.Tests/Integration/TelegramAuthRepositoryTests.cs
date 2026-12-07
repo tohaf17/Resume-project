@@ -27,7 +27,7 @@ namespace ResumeMaker.Tests.Integration
                 .Options;
 
             _context = new AppDbContext(options);
-            _context.Database.EnsureCreated(); 
+            _context.Database.EnsureCreated();
 
             _repository = new TelegramAuthRepository(_context);
         }
@@ -49,7 +49,7 @@ namespace ResumeMaker.Tests.Integration
             await _repository.AddAsync(request);
             await _repository.SaveChangesAsync();
 
-            _context.ChangeTracker.Clear(); 
+            _context.ChangeTracker.Clear();
             var saved = await _repository.GetByIdAsync(request.Id);
 
             Assert.NotNull(saved);

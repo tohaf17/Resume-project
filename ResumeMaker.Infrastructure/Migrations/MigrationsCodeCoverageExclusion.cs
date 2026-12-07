@@ -108,6 +108,11 @@ public partial class AddActivityLogs
 }
 
 [ExcludeFromCodeCoverage]
+public partial class AddOAuthIntegrations
+{
+}
+
+[ExcludeFromCodeCoverage]
 partial class AppDbContextModelSnapshot
 {
 }

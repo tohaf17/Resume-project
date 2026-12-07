@@ -30,7 +30,7 @@ namespace ResumeMaker.Infrastructure.Persistence.Configurations
                 .IsRequired(false);
 
             builder.Property(u => u.Role)
-                .HasConversion<string>() 
+                .HasConversion<string>()
                 .HasMaxLength(32)
                 .IsRequired();
 

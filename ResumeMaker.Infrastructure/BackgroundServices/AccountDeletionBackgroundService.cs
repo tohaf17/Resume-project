@@ -147,6 +147,23 @@ namespace ResumeMaker.Infrastructure.BackgroundServices
                         dbContext.RefreshTokens.RemoveRange(refreshTokens);
                     }
 
+                    // Видаляємо OAuth-токени та незавершені OAuth-стани користувача
+                    var integrationTokens = await dbContext.IntegrationTokens
+                        .Where(t => t.UserId == request.UserId)
+                        .ToListAsync(cancellationToken);
+                    if (integrationTokens.Count > 0)
+                    {
+                        dbContext.IntegrationTokens.RemoveRange(integrationTokens);
+                    }
+
+                    var oauthStates = await dbContext.OAuthStates
+                        .Where(s => s.ActorId == request.UserId && s.ActorRole == "User")
+                        .ToListAsync(cancellationToken);
+                    if (oauthStates.Count > 0)
+                    {
+                        dbContext.OAuthStates.RemoveRange(oauthStates);
+                    }
+
                     // Видаляємо локальні payment/subscription записи разом із персональним акаунтом
                     var paymentIds = await dbContext.Payments
                         .Where(payment => payment.UserId == request.UserId)

@@ -1,4 +1,6 @@
-﻿namespace ResumeMaker.Domain.Entities;
+﻿using ResumeMaker.Domain.Enums;
+
+namespace ResumeMaker.Domain.Entities;
 
 public enum ExportFormat
 {
@@ -22,12 +24,16 @@ public sealed class ExportJob
     public Guid UserId { get; set; }
 
     public ExportFormat Format { get; set; }
+    public ExportDestination Destination { get; set; } = ExportDestination.Local;
     public ExportStatus Status { get; set; } = ExportStatus.Queued;
 
     public string SnapshotJson { get; set; } = "{}";
     public DateTime ResumeUpdatedAt { get; set; }
     public int AttemptCount { get; set; }
     public string? FileKey { get; set; }
+    public string? IdempotencyKey { get; set; }
+    public string? DriveFileId { get; set; }
+    public string? DriveWebViewLink { get; set; }
 
     public string? ErrorCode { get; set; }
     public string? ErrorMessage { get; set; }

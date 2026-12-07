@@ -41,6 +41,7 @@ public sealed class ResumeExportService(
             .Where(j =>
                 j.ResumeId == resume.Id &&
                 j.UserId == userId &&
+                j.Destination == ResumeMaker.Domain.Enums.ExportDestination.Local &&
                 j.Format == format &&
                 j.ResumeUpdatedAt == resume.UpdatedAt &&
                 (j.Status == ExportStatus.Queued ||
@@ -146,7 +147,10 @@ public sealed class ResumeExportService(
             JobId = job.Id,
             Format = job.Format.ToString(),
             Status = job.Status.ToString(),
+            Destination = job.Destination.ToString(),
             DownloadUrl = downloadUrl,
+            DriveFileId = job.DriveFileId,
+            WebViewLink = job.DriveWebViewLink,
             ErrorCode = job.ErrorCode,
             ErrorMessage = job.ErrorMessage,
             CreatedAt = job.CreatedAt,
