@@ -56,6 +56,37 @@ function toGuestPayload(content: ResumeContent) {
     };
 }
 
+export interface GuestPdfExportOptions {
+    colorScheme?: string | null;
+    fontFamily?: string | null;
+    language?: string | null;
+    blocksOrder?: string[];
+    photoUrl?: string | null;
+}
+
+async function resolvePhotoDataUrl(photoUrl?: string | null): Promise<string | null> {
+    if (!photoUrl) return null;
+    if (photoUrl.startsWith('data:image/')) return photoUrl;
+
+    if (photoUrl.startsWith('blob:')) {
+        try {
+            const res = await fetch(photoUrl);
+            const blob = await res.blob();
+            return await new Promise<string | null>((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () =>
+                    resolve(typeof reader.result === 'string' ? reader.result : null);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(blob);
+            });
+        } catch {
+            return null;
+        }
+    }
+
+    return null;
+}
+
 export const resumeEditorApi = {
     // === Authenticated User endpoints ===
     getResumeById: (id: string) =>
@@ -151,10 +182,25 @@ export const resumeEditorApi = {
             body: JSON.stringify(toGuestPayload(content)),
         }),
 
-    downloadGuestPdf: async (id: string): Promise<Blob> => {
+    downloadGuestPdf: async (
+        id: string,
+        options?: GuestPdfExportOptions
+    ): Promise<Blob> => {
+        const photoDataUrl = await resolvePhotoDataUrl(options?.photoUrl);
+
         const response = await fetch(`${API_BASE_URL}/api/guest/resumes/${id}/export/pdf`, {
-            method: 'GET',
+            method: 'POST',
             credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                colorScheme: options?.colorScheme ?? null,
+                fontFamily: options?.fontFamily ?? null,
+                language: options?.language ?? null,
+                blocksOrder: options?.blocksOrder ?? null,
+                photoDataUrl,
+            }),
         });
 
         if (!response.ok) {

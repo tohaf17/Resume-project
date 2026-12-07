@@ -155,6 +155,17 @@ export function ResumeEditorWorkspace({
 
     // === Customization handlers ===
     const handleColorChange = async (colorScheme: string) => {
+        const scheme = COLOR_SCHEMES[colorScheme];
+        if (state.mode === 'Guest' && scheme?.isPro) {
+            pushToast({
+                variant: 'warning',
+                title: 'Доступно у Pro-тарифі',
+                description: 'Увійдіть та оформіть підписку, щоб використовувати Pro-кольори.',
+            });
+            return;
+        }
+
+        const previousColor = state.colorScheme;
         state.setColorScheme(colorScheme);
         if (state.mode === 'Guest') {
             void flushAutosave();
@@ -164,17 +175,31 @@ export function ResumeEditorWorkspace({
             const updated = await resumeEditorApi.updateColor(state.resumeId, colorScheme);
             state.setSaveStatus('Saved', { expectedUpdatedAt: updated.updatedAt });
         } catch (err) {
+            state.setColorScheme(previousColor);
             if (err instanceof ApiError && err.status === 403) {
                 pushToast({
                     variant: 'warning',
                     title: 'Доступно у Pro-тарифі',
-                    description: 'Розширені кольорові схеми потребують активної підписки.',
+                    description: 'Ця кольорова схема потребує активної підписки.',
                 });
+            } else {
+                pushToast({ variant: 'error', title: 'Не вдалося зберегти колір' });
             }
         }
     };
 
     const handleFontChange = async (fontFamily: string) => {
+        const font = FONT_FAMILIES[fontFamily];
+        if (state.mode === 'Guest' && font?.isPro) {
+            pushToast({
+                variant: 'warning',
+                title: 'Доступно у Pro-тарифі',
+                description: 'Увійдіть та оформіть підписку, щоб використовувати Pro-шрифти.',
+            });
+            return;
+        }
+
+        const previousFont = state.fontFamily;
         state.setFontFamily(fontFamily);
         if (state.mode === 'Guest') {
             void flushAutosave();
@@ -184,12 +209,15 @@ export function ResumeEditorWorkspace({
             const updated = await resumeEditorApi.updateFont(state.resumeId, fontFamily);
             state.setSaveStatus('Saved', { expectedUpdatedAt: updated.updatedAt });
         } catch (err) {
+            state.setFontFamily(previousFont);
             if (err instanceof ApiError && err.status === 403) {
                 pushToast({
                     variant: 'warning',
                     title: 'Доступно у Pro-тарифі',
-                    description: 'Зміна шрифту доступна для користувачів із підпискою.',
+                    description: 'Цей шрифт доступний для користувачів із підпискою.',
                 });
+            } else {
+                pushToast({ variant: 'error', title: 'Не вдалося зберегти шрифт' });
             }
         }
     };
@@ -835,7 +863,7 @@ export function ResumeEditorWorkspace({
                                         value={state.colorScheme}
                                         options={Object.entries(COLOR_SCHEMES).map(([key, val]) => ({
                                             value: key,
-                                            label: val.label,
+                                            label: `${val.label}${val.isPro ? ' (Pro)' : ''}`,
                                         }))}
                                         onChange={(e) => void handleColorChange(e.target.value)}
                                     />
@@ -845,7 +873,7 @@ export function ResumeEditorWorkspace({
                                         value={state.fontFamily}
                                         options={Object.entries(FONT_FAMILIES).map(([key, val]) => ({
                                             value: key,
-                                            label: val.label,
+                                            label: `${val.label}${val.isPro ? ' (Pro)' : ''}`,
                                         }))}
                                         onChange={(e) => void handleFontChange(e.target.value)}
                                     />

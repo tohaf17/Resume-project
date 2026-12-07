@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "../styles/tokens.css";
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Open+Sans:wght@400;500;600;700&family=PT+Sans:wght@400;700&family=Playfair+Display:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap');
 
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
@@ -46,4 +47,43 @@
         outline: 2px solid var(--ring-color);
         outline-offset: 2px;
     }
+}
+
+@page {
+    size: A4;
+    margin: 12mm;
+}
+
+@media print {
+    html,
+    body {
+        height: auto !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+    }
+
+        body * {
+            visibility: hidden;
+            transform: none !important;
+            overflow: visible !important;
+        }
+
+    #resume-print-area,
+    #resume-print-area * {
+        visibility: visible;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    #resume-print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100% !important;
+        background: #ffffff !important;
+    }
+
+        #resume-print-area section > div > div {
+            break-inside: avoid;
+        }
 }

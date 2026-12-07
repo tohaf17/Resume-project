@@ -195,7 +195,13 @@ export function useAutosaveAndExport() {
                 if (format !== 'pdf') {
                     throw new Error('Експорт у DOCX доступний після входу в акаунт.');
                 }
-                const blob = await resumeEditorApi.downloadGuestPdf(state.resumeId);
+                const blob = await resumeEditorApi.downloadGuestPdf(state.resumeId, {
+                    colorScheme: state.colorScheme,
+                    fontFamily: state.fontFamily,
+                    language: state.language,
+                    blocksOrder: state.blocksOrder,
+                    photoUrl: state.photoUrl,
+                });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;

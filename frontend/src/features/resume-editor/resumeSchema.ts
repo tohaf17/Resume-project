@@ -12,50 +12,156 @@ export const DEFAULT_BLOCKS_ORDER: ResumeBlockKey[] = [
     'skills',
 ];
 
-export const COLOR_SCHEMES: Record<
-    string,
-    { label: string; accent: string; accentSoft: string; headerText: string }
-> = {
+export interface ColorSchemeConfig {
+    label: string;
+    accent: string;
+    accentSoft: string;
+    headerText: string;
+    isPro: boolean;
+}
+
+export const COLOR_SCHEMES: Record<string, ColorSchemeConfig> = {
+    // === Free (5) ===
     blue: {
         label: 'Класичний синій',
         accent: '#2563eb',
         accentSoft: '#eff6ff',
         headerText: '#1e3a8a',
+        isPro: false,
     },
     slate: {
         label: 'Графітовий',
         accent: '#0f172a',
         accentSoft: '#f1f5f9',
         headerText: '#0f172a',
+        isPro: false,
     },
     emerald: {
         label: 'Смарагдовий',
         accent: '#059669',
         accentSoft: '#ecfdf5',
         headerText: '#065f46',
+        isPro: false,
     },
+    teal: {
+        label: 'Бірюзовий',
+        accent: '#0d9488',
+        accentSoft: '#f0fdfa',
+        headerText: '#115e59',
+        isPro: false,
+    },
+    navy: {
+        label: 'Глибокий індиго',
+        accent: '#3730a3',
+        accentSoft: '#eef2ff',
+        headerText: '#1e1b4b',
+        isPro: false,
+    },
+
+    // === Pro (3) ===
     amber: {
         label: 'Теплий бурштин',
         accent: '#b45309',
         accentSoft: '#fffbeb',
         headerText: '#78350f',
+        isPro: true,
+    },
+    burgundy: {
+        label: 'Бордовий',
+        accent: '#9f1239',
+        accentSoft: '#fff1f2',
+        headerText: '#881337',
+        isPro: true,
+    },
+    violet: {
+        label: 'Королівський фіолетовий',
+        accent: '#6d28d9',
+        accentSoft: '#f5f3ff',
+        headerText: '#4c1d95',
+        isPro: true,
     },
 };
 
-export const FONT_FAMILIES: Record<string, { label: string; cssFont: string }> = {
+export interface FontFamilyConfig {
+    label: string;
+    cssFont: string;
+    isPro: boolean;
+}
+
+export const FONT_FAMILIES: Record<string, FontFamilyConfig> = {
+    // === Free (5) ===
     Inter: {
         label: 'Inter (Modern Sans)',
         cssFont: "'Inter', system-ui, -apple-system, sans-serif",
-    },
-    Georgia: {
-        label: 'Georgia (Classic Serif)',
-        cssFont: "Georgia, 'Times New Roman', serif",
+        isPro: false,
     },
     Roboto: {
         label: 'Roboto (Clean)',
         cssFont: "'Roboto', system-ui, sans-serif",
+        isPro: false,
+    },
+    'Open Sans': {
+        label: 'Open Sans (Neutral)',
+        cssFont: "'Open Sans', system-ui, sans-serif",
+        isPro: false,
+    },
+    'PT Sans': {
+        label: 'PT Sans (Humanist)',
+        cssFont: "'PT Sans', system-ui, sans-serif",
+        isPro: false,
+    },
+    Georgia: {
+        label: 'Georgia (Classic Serif)',
+        cssFont: "Georgia, 'Times New Roman', serif",
+        isPro: false,
+    },
+
+    // === Pro (5) ===
+    Montserrat: {
+        label: 'Montserrat (Geometric)',
+        cssFont: "'Montserrat', system-ui, sans-serif",
+        isPro: true,
+    },
+    Manrope: {
+        label: 'Manrope (Executive)',
+        cssFont: "'Manrope', system-ui, sans-serif",
+        isPro: true,
+    },
+    'Playfair Display': {
+        label: 'Playfair Display (Editorial Serif)',
+        cssFont: "'Playfair Display', Georgia, serif",
+        isPro: true,
+    },
+    Lora: {
+        label: 'Lora (Elegant Serif)',
+        cssFont: "'Lora', Georgia, serif",
+        isPro: true,
+    },
+    Merriweather: {
+        label: 'Merriweather (Readable Serif)',
+        cssFont: "'Merriweather', Georgia, serif",
+        isPro: true,
     },
 };
+
+export function resolveColorScheme(raw?: string | null): ColorSchemeConfig {
+    if (!raw) return COLOR_SCHEMES.blue;
+    const trimmed = raw.trim();
+    if (COLOR_SCHEMES[trimmed]) return COLOR_SCHEMES[trimmed];
+
+    const lower = trimmed.toLowerCase();
+    const byKeyOrHex = Object.entries(COLOR_SCHEMES).find(
+        ([key, cfg]) => key.toLowerCase() === lower || cfg.accent.toLowerCase() === lower
+    );
+    return byKeyOrHex ? byKeyOrHex[1] : COLOR_SCHEMES.blue;
+}
+
+export function resolveFontFamily(raw?: string | null): FontFamilyConfig {
+    if (!raw) return FONT_FAMILIES.Inter;
+    const lower = raw.trim().toLowerCase();
+    const found = Object.entries(FONT_FAMILIES).find(([key]) => key.toLowerCase() === lower);
+    return found ? found[1] : FONT_FAMILIES.Inter;
+}
 
 export const RESUME_SECTION_LABELS: Record<
     'uk' | 'en' | 'pl',

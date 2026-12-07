@@ -1,10 +1,14 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using ResumeMaker.Application.DTOs.Export;
 using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.DTOs.Responses;
 using ResumeMaker.Application.Interfaces.Services;
@@ -16,21 +20,25 @@ namespace ResumeMaker.Infrastructure.Services
     public class GuestResumeService : IGuestResumeService
     {
         private readonly AppDbContext _dbContext;
-        private readonly ResumePdfRenderer _pdfRenderer;
+        private readonly IEnumerable<IResumeDocumentGenerator> _documentGenerators;
         private readonly ILogger<GuestResumeService> _logger;
         private static readonly TimeSpan DraftLifetime = TimeSpan.FromHours(24);
-        private const int MaxContentBytes = 64 * 1024; // Максимум 64 KB на JSON чернетки
-        private const int MaxPdfBytes = 2 * 1024 * 1024;
+        private const int MaxContentBytes = 64 * 1024;
+        private const int MaxPhotoBytes = 3 * 1024 * 1024;
+        private const int MaxPdfBytes = 10 * 1024 * 1024;
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         };
 
-        public GuestResumeService(AppDbContext dbContext, ResumePdfRenderer pdfRenderer, ILogger<GuestResumeService> logger)
+        public GuestResumeService(
+            AppDbContext dbContext,
+            IEnumerable<IResumeDocumentGenerator> documentGenerators,
+            ILogger<GuestResumeService> logger)
         {
             _dbContext = dbContext;
-            _pdfRenderer = pdfRenderer;
+            _documentGenerators = documentGenerators;
             _logger = logger;
         }
 
@@ -156,7 +164,10 @@ namespace ResumeMaker.Infrastructure.Services
         }
 
         public async Task<ServiceResult<byte[]>> ExportPdfAsync(
-            Guid draftId, Guid guestSessionId, CancellationToken cancellationToken)
+            Guid draftId,
+            Guid guestSessionId,
+            ExportGuestPdfRequest? request = null,
+            CancellationToken cancellationToken = default)
         {
             var draft = await _dbContext.GuestResumeDrafts.AsNoTracking()
                 .SingleOrDefaultAsync(d => d.Id == draftId && d.GuestSessionId == guestSessionId, cancellationToken);
@@ -169,10 +180,25 @@ namespace ResumeMaker.Infrastructure.Services
 
             try
             {
-                var content = JsonSerializer.Deserialize<GuestResumeContentDto>(draft.ContentJson, JsonOptions)
-                    ?? throw new JsonException("Missing resume content.");
+                var pdfGenerator = _documentGenerators.FirstOrDefault(g => g.Format == ExportFormat.Pdf)
+                    ?? throw new InvalidOperationException("PDF document generator is not registered.");
+
+                var snapshot = new ExportSnapshot
+                {
+                    Title = "Резюме",
+                    ContentJson = draft.ContentJson,
+                    ColorScheme = request?.ColorScheme,
+                    FontFamily = request?.FontFamily,
+                    Language = request?.Language,
+                    BlocksOrder = request?.BlocksOrder is { Count: > 0 }
+                        ? JsonSerializer.Serialize(request.BlocksOrder, JsonOptions)
+                        : null
+                };
+
+                await using var photoStream = TryDecodePhotoDataUrl(request?.PhotoDataUrl);
+
                 cancellationToken.ThrowIfCancellationRequested();
-                var pdf = _pdfRenderer.Render(content);
+                var pdf = await pdfGenerator.GenerateAsync(snapshot, photoStream, cancellationToken);
                 if (pdf.Length > MaxPdfBytes)
                     return new(null, "PDF перевищує ліміт розміру.", GuestResumeErrorType.TooLarge);
 
@@ -181,8 +207,34 @@ namespace ResumeMaker.Infrastructure.Services
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                _logger.LogError("PDF export failed for draft {DraftId} ({ErrorType})", draftId, exception.GetType().Name);
+                _logger.LogError(exception, "PDF export failed for draft {DraftId} ({ErrorType})", draftId, exception.GetType().Name);
                 return new(null, "Не вдалося сформувати PDF.", GuestResumeErrorType.ExportFailed);
+            }
+        }
+
+        private static MemoryStream? TryDecodePhotoDataUrl(string? photoDataUrl)
+        {
+            if (string.IsNullOrWhiteSpace(photoDataUrl) ||
+                !photoDataUrl.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var commaIndex = photoDataUrl.IndexOf(',');
+            if (commaIndex < 0 || commaIndex + 1 >= photoDataUrl.Length)
+                return null;
+
+            try
+            {
+                var bytes = Convert.FromBase64String(photoDataUrl[(commaIndex + 1)..]);
+                if (bytes.Length == 0 || bytes.Length > MaxPhotoBytes)
+                    return null;
+
+                return new MemoryStream(bytes, writable: false);
+            }
+            catch (FormatException)
+            {
+                return null;
             }
         }
 
@@ -203,7 +255,6 @@ namespace ResumeMaker.Infrastructure.Services
             if (draft.IsExpired(now))
                 return new(null, "Чернетка більше недоступна.", GuestResumeErrorType.Gone);
 
-            // The stable ID enforces one permanent resume per draft at the database level.
             var resume = new Resume
             {
                 Id = draft.Id,
@@ -219,7 +270,6 @@ namespace ResumeMaker.Infrastructure.Services
 
             try
             {
-                // EF commits the insert and the concurrency-checked draft update together.
                 await _dbContext.SaveChangesAsync(cancellationToken);
             }
             catch (DbUpdateConcurrencyException)

@@ -11,15 +11,16 @@ namespace ResumeMaker.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AlterColumn<byte[]>(
+            migrationBuilder.DropColumn(
+                name: "RowVersion",
+                table: "ResumeTemplates");
+
+            migrationBuilder.AddColumn<byte[]>(
                 name: "RowVersion",
                 table: "ResumeTemplates",
                 type: "rowversion",
                 rowVersion: true,
-                nullable: true,
-                oldClrType: typeof(byte[]),
-                oldType: "rowversion",
-                oldRowVersion: true);
+                nullable: true);
 
             migrationBuilder.CreateTable(
                 name: "TemplateBlobCleanupOutbox",
@@ -50,17 +51,15 @@ namespace ResumeMaker.Infrastructure.Migrations
             migrationBuilder.DropTable(
                 name: "TemplateBlobCleanupOutbox");
 
-            migrationBuilder.AlterColumn<byte[]>(
+            migrationBuilder.DropColumn(
+                name: "RowVersion",
+                table: "ResumeTemplates");
+
+            migrationBuilder.AddColumn<byte[]>(
                 name: "RowVersion",
                 table: "ResumeTemplates",
-                type: "rowversion",
-                rowVersion: true,
-                nullable: false,
-                defaultValue: new byte[0],
-                oldClrType: typeof(byte[]),
-                oldType: "rowversion",
-                oldRowVersion: true,
-                oldNullable: true);
+                type: "varbinary(max)",
+                nullable: true);
         }
     }
 }

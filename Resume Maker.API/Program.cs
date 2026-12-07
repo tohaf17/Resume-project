@@ -96,7 +96,7 @@ builder.Services.AddCors(options =>
         else
             policy.WithOrigins(origins);
 
-        policy.AllowAnyHeader().AllowAnyMethod();
+        policy.AllowAnyHeader().AllowAnyMethod().AllowCredentials();
     });
 });
 

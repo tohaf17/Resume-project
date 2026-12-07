@@ -2,10 +2,10 @@ import React from 'react';
 import { resolveBackendAssetUrl } from '@/lib/api/resumeApi';
 import type { ResumeBlockKey, ResumeContent } from '@/lib/api/types';
 import {
-    COLOR_SCHEMES,
     DEFAULT_BLOCKS_ORDER,
-    FONT_FAMILIES,
     RESUME_SECTION_LABELS,
+    resolveColorScheme,
+    resolveFontFamily,
 } from './resumeSchema';
 
 export interface ResumePreviewProps {
@@ -25,8 +25,8 @@ export function ResumePreview({
     language = 'uk',
     photoUrl,
 }: ResumePreviewProps) {
-    const palette = COLOR_SCHEMES[colorScheme ?? 'blue'] ?? COLOR_SCHEMES.blue;
-    const font = FONT_FAMILIES[fontFamily ?? 'Inter'] ?? FONT_FAMILIES.Inter;
+    const palette = resolveColorScheme(colorScheme);
+    const font = resolveFontFamily(fontFamily);
     const labels = RESUME_SECTION_LABELS[language] ?? RESUME_SECTION_LABELS.uk;
     const resolvedPhoto = resolveBackendAssetUrl(photoUrl);
 
@@ -160,9 +160,10 @@ export function ResumePreview({
 
     return (
         <div
+            id="resume-print-area"
             lang={language}
             style={{ fontFamily: font.cssFont }}
-            className="mx-auto w-full max-w-[794px] min-h-[1040px] bg-white text-slate-900 shadow-lg border border-slate-200 p-8 sm:p-12 print:shadow-none print:border-none print:p-0"
+            className="mx-auto w-full max-w-[794px] min-h-[1040px] bg-white text-slate-900 shadow-lg border border-slate-200 p-8 sm:p-12 print:max-w-none print:min-h-0 print:shadow-none print:border-none print:p-0"
         >
             {/* Header block */}
             <header
@@ -199,13 +200,17 @@ export function ResumePreview({
                 </div>
 
                 {resolvedPhoto && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                        src={resolvedPhoto}
-                        alt={personalInfo.fullName || 'Фото профілю'}
-                        className="h-20 w-20 sm:h-24 sm:w-24 shrink-0 rounded-full object-cover border-2"
+                    <div
+                        className="h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-full border-2"
                         style={{ borderColor: palette.accent }}
-                    />
+                    >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={resolvedPhoto}
+                            alt={personalInfo.fullName || 'Фото профілю'}
+                            className="h-full w-full rounded-full object-cover [clip-path:circle(50%)]"
+                        />
+                    </div>
                 )}
             </header>
 

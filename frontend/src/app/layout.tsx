@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { ToastProvider } from '@/components/UI';
 
+
 export const metadata: Metadata = {
     title: 'Resume Builder',
     description: 'Конструктор професійних резюме',
