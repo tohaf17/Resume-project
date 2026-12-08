@@ -243,7 +243,7 @@ export interface ResumeDetailsResponse {
     colorScheme?: string | null;
     fontFamily?: string | null;
     language?: string | null;
-    blocksOrder?: string[] | null;
+    blocksOrder?: string | string[] | null;
     photoUrl?: string | null;
     updatedAt: string;
     savedVersionNumber?: number | null;
