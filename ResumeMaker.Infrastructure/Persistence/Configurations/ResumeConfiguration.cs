@@ -24,7 +24,7 @@ public sealed class ResumeConfiguration : IEntityTypeConfiguration<Resume>
 
         builder.HasIndex(r => r.PublicSlug)
             .IsUnique()
-            .HasFilter("[PublicSlug] IS NOT NULL");
+            .HasFilter("\"PublicSlug\" IS NOT NULL");
 
         builder.HasOne<User>().WithMany().HasForeignKey(r => r.UserId);
         builder.HasOne<ResumeTemplate>().WithMany().HasForeignKey(r => r.TemplateId)
