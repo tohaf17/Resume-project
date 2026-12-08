@@ -85,8 +85,14 @@ public sealed class Epic12WorkersAndControllersTests
     [Fact]
     public async Task BackgroundWorkers_AccountDeletionSubscriptionExpirationAndTemplateCleanup_ProcessPendingWork()
     {
-        var (conn, sqliteOptions) = TestDb.CreateSqlite();
-        using var _ = conn;
+        var connStr = $"Data Source=bgworkers_{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+        using var keepAliveConn = new Microsoft.Data.Sqlite.SqliteConnection(connStr);
+        keepAliveConn.Open();
+        var sqliteOptions = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connStr).Options;
+        using (var initDb = new AppDbContext(sqliteOptions))
+        {
+            initDb.Database.EnsureCreated();
+        }
         var userId = Guid.NewGuid();
         var planId = Guid.NewGuid();
         var subId = Guid.NewGuid();
@@ -123,12 +129,40 @@ public sealed class Epic12WorkersAndControllersTests
         await using var sp = services.BuildServiceProvider();
         var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
 
-        // 1. Run SubscriptionExpirationBackgroundService briefly
+        static async Task WaitUntilAsync(Func<AppDbContext, Task<bool>> predicate, Microsoft.EntityFrameworkCore.DbContextOptions<AppDbContext> options)
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                try
+                {
+                    await using var checkDb = new AppDbContext(options);
+                    if (await predicate(checkDb))
+                        return;
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException)
+                {
+                    // Ігноруємо тимчасове блокування SQLite, поки воркер виконує транзакцію запису.
+                }
+
+                await Task.Delay(25);
+            }
+
+            throw new TimeoutException("Фоновий воркер не встиг завершити роботу протягом 5 секунд.");
+        }
+
+        // 1. Run SubscriptionExpirationBackgroundService until subscription expires
         var subWorker = new SubscriptionExpirationBackgroundService(scopeFactory, NullLogger<SubscriptionExpirationBackgroundService>.Instance);
-        using (var cts = new CancellationTokenSource(120))
-            await subWorker.StartAsync(cts.Token);
-        await Task.Delay(150);
-        await subWorker.StopAsync(CancellationToken.None);
+        await subWorker.StartAsync(CancellationToken.None);
+        try
+        {
+            await WaitUntilAsync(
+                db => db.Subscriptions.AnyAsync(s => s.Id == subId && s.Status == SubscriptionStatus.Expired),
+                sqliteOptions);
+        }
+        finally
+        {
+            await subWorker.StopAsync(CancellationToken.None);
+        }
 
         await using (var checkSub = new AppDbContext(sqliteOptions))
         {
@@ -136,21 +170,36 @@ public sealed class Epic12WorkersAndControllersTests
             Assert.Null((await checkSub.Users.SingleAsync(u => u.Id == userId)).TariffPlanId);
         }
 
-        // 2. Run TemplateBlobCleanupBackgroundService
+        // 2. Run TemplateBlobCleanupBackgroundService until outbox item is processed
         var tplWorker = new TemplateBlobCleanupBackgroundService(scopeFactory, NullLogger<TemplateBlobCleanupBackgroundService>.Instance);
-        using (var cts = new CancellationTokenSource(120))
-            await tplWorker.StartAsync(cts.Token);
-        await Task.Delay(150);
-        await tplWorker.StopAsync(CancellationToken.None);
+        await tplWorker.StartAsync(CancellationToken.None);
+        try
+        {
+            await WaitUntilAsync(
+                db => db.TemplateBlobCleanupOutbox.AnyAsync(item => item.TemplateId == tplId && item.ProcessedAt != null),
+                sqliteOptions);
+        }
+        finally
+        {
+            await tplWorker.StopAsync(CancellationToken.None);
+        }
+
         blobStorage.Verify(b => b.DeleteAsync("l.json", It.IsAny<CancellationToken>()), Times.Once);
         blobStorage.Verify(b => b.DeleteAsync("p.png", It.IsAny<CancellationToken>()), Times.Once);
 
-        // 3. Run AccountDeletionBackgroundService
+        // 3. Run AccountDeletionBackgroundService until deletion completes
         var delWorker = new AccountDeletionBackgroundService(scopeFactory, NullLogger<AccountDeletionBackgroundService>.Instance);
-        using (var cts = new CancellationTokenSource(120))
-            await delWorker.StartAsync(cts.Token);
-        await Task.Delay(250);
-        await delWorker.StopAsync(CancellationToken.None);
+        await delWorker.StartAsync(CancellationToken.None);
+        try
+        {
+            await WaitUntilAsync(
+                db => db.AccountDeletionRequests.AnyAsync(r => r.UserId == userId && r.Status == AccountDeletionStatus.Completed),
+                sqliteOptions);
+        }
+        finally
+        {
+            await delWorker.StopAsync(CancellationToken.None);
+        }
 
         await using var verify = new AppDbContext(sqliteOptions);
         Assert.Equal(AccountDeletionStatus.Completed, (await verify.AccountDeletionRequests.SingleAsync()).Status);
