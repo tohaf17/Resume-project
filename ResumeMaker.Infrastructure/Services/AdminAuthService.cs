@@ -95,22 +95,48 @@ public class AdminAuthService : IAdminAuthService
         if (_dbContext is null)
             throw new InvalidOperationException("AppDbContext is required for Telegram admin login.");
 
-        var configuredPhrase = !string.IsNullOrWhiteSpace(_adminAccessOptions.AccessPhrase)
+        var explicitPhrase = !string.IsNullOrWhiteSpace(_adminAccessOptions.AccessPhrase)
             ? _adminAccessOptions.AccessPhrase.Trim()
-            : _configuration?["AdminAccess:AccessPhrase"]?.Trim()
-              ?? _configuration?["AdminBootstrap:Password"]?.Trim();
-
-        if (string.IsNullOrWhiteSpace(configuredPhrase))
-            return (null, null, "Сід доступу адміністратора не налаштований на сервері.");
-
-        var providedPhrase = accessPhrase?.Trim() ?? string.Empty;
-        if (!FixedTimeStringEquals(providedPhrase, configuredPhrase))
-            return (null, null, "Невірний сід доступу адміністратора.");
+            : _configuration?["AdminAccess:AccessPhrase"]?.Trim();
+        var isDefaultPlaceholder = string.Equals(explicitPhrase, "rm-admin-2026", StringComparison.Ordinal);
+        var bootstrapPassword = _configuration?["AdminBootstrap:Password"]?.Trim();
 
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
         var adminUser = await _dbContext.Users
             .OrderBy(u => u.CreatedAt)
             .FirstOrDefaultAsync(u => u.Role == UserRole.Admin && !u.IsDeletionScheduled, cancellationToken);
+
+        var hasAdminPasswordHash = adminUser is not null && !string.IsNullOrWhiteSpace(adminUser.PasswordHash);
+        if (string.IsNullOrWhiteSpace(explicitPhrase) &&
+            string.IsNullOrWhiteSpace(bootstrapPassword) &&
+            !hasAdminPasswordHash)
+        {
+            return (null, null, "Сід доступу адміністратора не налаштований на сервері.");
+        }
+
+        var providedPhrase = accessPhrase?.Trim() ?? string.Empty;
+        var isValid = false;
+        if (!string.IsNullOrWhiteSpace(providedPhrase))
+        {
+            if (!string.IsNullOrWhiteSpace(explicitPhrase) && !isDefaultPlaceholder)
+            {
+                isValid = FixedTimeStringEquals(providedPhrase, explicitPhrase);
+            }
+            else if (!string.IsNullOrWhiteSpace(bootstrapPassword) || hasAdminPasswordHash)
+            {
+                if (!string.IsNullOrWhiteSpace(bootstrapPassword) && FixedTimeStringEquals(providedPhrase, bootstrapPassword))
+                    isValid = true;
+                else if (hasAdminPasswordHash && _passwordHasher.VerifyPassword(providedPhrase, adminUser!.PasswordHash!))
+                    isValid = true;
+            }
+            else if (!string.IsNullOrWhiteSpace(explicitPhrase))
+            {
+                isValid = FixedTimeStringEquals(providedPhrase, explicitPhrase);
+            }
+        }
+
+        if (!isValid)
+            return (null, null, "Невірний сід доступу адміністратора.");
 
         if (adminUser is null)
         {

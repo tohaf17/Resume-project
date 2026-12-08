@@ -460,4 +460,67 @@ public sealed class AdminMagicLinkProfileAndPdfTests
         Assert.True(exported.IsSuccess);
         Assert.Equal("%PDF-"u8.ToArray(), exported.Data!.Take(5).ToArray());
     }
+
+    [Fact]
+    public async Task AdminAuthService_AcceptsBootstrapPasswordAndAdminHashWhenDefaultPlaceholderIsPresent()
+    {
+        using var db = TestDb.CreateInMemory();
+        var hasher = new BcryptPasswordHasher();
+        db.Users.Add(new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "admin@resumemaker.local",
+            PasswordHash = hasher.HashPassword("hashed-admin-pass"),
+            Role = UserRole.Admin,
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var jwt = new Mock<IJwtTokenGenerator>();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AdminBootstrap:Password"] = "bootstrap-admin-pass"
+            })
+            .Build();
+
+        var service = new AdminAuthService(
+            Mock.Of<IUserRepository>(),
+            hasher,
+            jwt.Object,
+            TimeProvider.System,
+            db,
+            Options.Create(new AdminAccessOptions { AccessPhrase = "rm-admin-2026" }),
+            config);
+
+        // Default placeholder must be rejected when real password/bootstrap is active
+        var (_, _, defaultErr) = await service.IssueTelegramMagicLinkAsync("rm-admin-2026", 10L, "ivan");
+        Assert.NotNull(defaultErr);
+
+        var (bootUrl, _, bootErr) = await service.IssueTelegramMagicLinkAsync("bootstrap-admin-pass", 10L, "ivan");
+        Assert.Null(bootErr);
+        Assert.Contains("magicToken=", bootUrl, StringComparison.Ordinal);
+
+        var (hashUrl, _, hashErr) = await service.IssueTelegramMagicLinkAsync("hashed-admin-pass", 10L, "ivan");
+        Assert.Null(hashErr);
+        Assert.Contains("magicToken=", hashUrl, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TelegramBotWorker_ResolveBotToken_SupportsEnvironmentAndSectionFallbacks()
+    {
+        var emptyOpts = new TelegramBotOptions { Username = "bot", Token = "" };
+        Assert.False(TelegramBotWorker.IsTokenConfigured(emptyOpts, new ConfigurationBuilder().Build()));
+
+        var cfgEnv = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["TELEGRAM_BOT_TOKEN"] = "123:test-env-token" })
+            .Build();
+        Assert.Equal("123:test-env-token", TelegramBotWorker.ResolveBotToken(emptyOpts, cfgEnv));
+        Assert.True(TelegramBotWorker.IsTokenConfigured(emptyOpts, cfgEnv));
+
+        var cfgSection = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Telegram:BotToken"] = "456:test-sec-token" })
+            .Build();
+        Assert.Equal("456:test-sec-token", TelegramBotWorker.ResolveBotToken(emptyOpts, cfgSection));
+    }
 }

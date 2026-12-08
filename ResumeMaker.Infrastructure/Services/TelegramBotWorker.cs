@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,17 +20,23 @@ public class TelegramBotWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<TelegramBotWorker> _logger;
     private readonly ITelegramMessageSender? _messageSender;
+    private readonly IConfiguration? _configuration;
+
+    public static bool IsPollingActive { get; private set; }
 
     public TelegramBotWorker(
         IOptions<TelegramBotOptions> options,
         IServiceScopeFactory scopeFactory,
         ILogger<TelegramBotWorker> logger,
-        ITelegramMessageSender? messageSender = null)
+        ITelegramMessageSender? messageSender = null,
+        IConfiguration? configuration = null)
     {
         _botOptions = options.Value;
-        if (!string.IsNullOrWhiteSpace(_botOptions.Token))
+        _configuration = configuration;
+        var resolvedToken = ResolveBotToken(_botOptions, _configuration);
+        if (!string.IsNullOrWhiteSpace(resolvedToken))
         {
-            _botClient = new TelegramBotClient(_botOptions.Token);
+            _botClient = new TelegramBotClient(resolvedToken);
         }
 
         _scopeFactory = scopeFactory;
@@ -37,15 +44,41 @@ public class TelegramBotWorker : BackgroundService
         _messageSender = messageSender;
     }
 
+    public static string? ResolveBotToken(TelegramBotOptions? options, IConfiguration? configuration = null)
+    {
+        var candidates = new[]
+        {
+            options?.Token,
+            configuration?["TelegramBot:Token"],
+            configuration?["TelegramBot:BotToken"],
+            configuration?["Telegram:BotToken"],
+            configuration?["Telegram:Token"],
+            configuration?["TELEGRAM_BOT_TOKEN"]
+        };
+
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate))
+                return candidate.Trim();
+        }
+
+        return null;
+    }
+
+    public static bool IsTokenConfigured(TelegramBotOptions? options, IConfiguration? configuration = null) =>
+        !string.IsNullOrWhiteSpace(ResolveBotToken(options, configuration));
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (string.IsNullOrWhiteSpace(_botOptions.Token))
+        var resolvedToken = ResolveBotToken(_botOptions, _configuration);
+        if (string.IsNullOrWhiteSpace(resolvedToken))
         {
+            IsPollingActive = false;
             _logger.LogWarning("TelegramBot:Token is not configured; Telegram polling is disabled.");
             return;
         }
 
-        _botClient ??= new TelegramBotClient(_botOptions.Token);
+        _botClient ??= new TelegramBotClient(resolvedToken);
 
         var receiverOptions = new ReceiverOptions
         {
@@ -70,15 +103,55 @@ public class TelegramBotWorker : BackgroundService
             _logger.LogWarning(exception, "Не вдалося зареєструвати меню команд Telegram-бота.");
         }
 
-        _botClient.StartReceiving(
-            updateHandler: HandleUpdateAsync,
-            errorHandler: HandleErrorAsync,
-            receiverOptions: receiverOptions,
-            cancellationToken: stoppingToken);
+        _logger.LogInformation("Telegram бот запускається у відмовостійкому режимі Long Polling.");
 
-        _logger.LogInformation("Telegram бот успішно запущений у режимі Long Polling.");
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                try
+                {
+                    // Переконуємось, що активний webhook не блокує getUpdates
+                    await _botClient.DeleteWebhook(dropPendingUpdates: false, cancellationToken: stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception webhookEx)
+                {
+                    _logger.LogWarning(webhookEx, "Не вдалося скинути webhook перед запуском polling.");
+                }
 
-        await Task.Delay(Timeout.Infinite, stoppingToken);
+                IsPollingActive = true;
+                await _botClient.ReceiveAsync(
+                    updateHandler: HandleUpdateAsync,
+                    errorHandler: HandleErrorAsync,
+                    receiverOptions: receiverOptions,
+                    cancellationToken: stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Цикл Telegram Long Polling зупинився; повторний запуск через 3 с.");
+            }
+            finally
+            {
+                IsPollingActive = false;
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+        }
     }
 
     private async Task HandleUpdateAsync(ITelegramBotClient client, Update update, CancellationToken ct)
@@ -91,9 +164,7 @@ public class TelegramBotWorker : BackgroundService
             text,
             update.Message.From?.Username,
             (targetChatId, messageText, token) =>
-                _messageSender is not null
-                    ? _messageSender.SendMessageAsync(targetChatId, messageText, token)
-                    : client.SendMessage(targetChatId, messageText, cancellationToken: token),
+                client.SendMessage(targetChatId, messageText, cancellationToken: token),
             ct);
     }
 
@@ -180,24 +251,39 @@ public class TelegramBotWorker : BackgroundService
             return;
         }
 
-        using var scope = _scopeFactory.CreateScope();
-        var authService = scope.ServiceProvider.GetRequiredService<ITelegramAuthService>();
-
-        var otpCode = await authService.IssueCodeAsync(requestId, telegramUsername, chatId, ct);
-
-        if (otpCode is null)
+        try
         {
+            using var scope = _scopeFactory.CreateScope();
+            var authService = scope.ServiceProvider.GetRequiredService<ITelegramAuthService>();
+
+            var otpCode = await authService.IssueCodeAsync(requestId, telegramUsername, chatId, ct);
+
+            if (otpCode is null)
+            {
+                await sendAsync(
+                    chatId,
+                    "Заявка недійсна або прострочена. Спробуйте знову на сайті.",
+                    ct);
+                return;
+            }
+
             await sendAsync(
                 chatId,
-                "Заявка недійсна або прострочена. Спробуйте знову на сайті.",
+                $"Ваш код підтвердження: {otpCode}. Введіть його на сайті протягом 5 хвилин.",
                 ct);
-            return;
         }
-
-        await sendAsync(
-            chatId,
-            $"Ваш код підтвердження: {otpCode}. Введіть його на сайті протягом 5 хвилин.",
-            ct);
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Не вдалося видати OTP-код для Telegram chat {ChatId}.", chatId);
+            await sendAsync(
+                chatId,
+                "Тимчасова помилка сервера авторизації. Спробуйте ще раз.",
+                ct);
+        }
     }
 
     private Task HandleErrorAsync(ITelegramBotClient client, Exception exception, CancellationToken ct)

@@ -358,12 +358,23 @@ app.UseOutputCache();
 app.MapControllers();
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
-app.MapGet("/health/ready", async (AppDbContext dbContext, CancellationToken cancellationToken) =>
+app.MapGet("/health/ready", async (
+    AppDbContext dbContext,
+    Microsoft.Extensions.Options.IOptions<TelegramBotOptions> telegramOptions,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
 {
     try
     {
         if (await dbContext.Database.CanConnectAsync(cancellationToken))
-            return Results.Ok(new { status = "ready" });
+        {
+            return Results.Ok(new
+            {
+                status = "ready",
+                telegramBotConfigured = TelegramBotWorker.IsTokenConfigured(telegramOptions.Value, configuration),
+                telegramBotPolling = TelegramBotWorker.IsPollingActive
+            });
+        }
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {

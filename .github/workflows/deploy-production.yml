@@ -140,6 +140,115 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Recover backend secrets and Telegram configuration
+        id: recover-config
+        shell: bash
+        env:
+          GCP_BACKEND_SERVICE: ${{ vars.GCP_BACKEND_SERVICE }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          NEON_DATABASE_SECRET_NAME: ${{ vars.NEON_DATABASE_SECRET_NAME }}
+          GH_TELEGRAM_SECRET_NAME: ${{ vars.TELEGRAM_SECRET_NAME }}
+          GH_TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          service = os.environ["GCP_BACKEND_SERVICE"]
+          region = os.environ["GCP_REGION"]
+          project = os.environ["GCP_PROJECT_ID"]
+          neon_secret = os.environ["NEON_DATABASE_SECRET_NAME"]
+          gh_tg_secret = os.environ.get("GH_TELEGRAM_SECRET_NAME", "").strip()
+          gh_tg_token = os.environ.get("GH_TELEGRAM_BOT_TOKEN", "").strip()
+
+          secrets_map = {
+              "ConnectionStrings__DefaultConnection": f"{neon_secret}:latest"
+          }
+          env_map = {
+              "Database__ApplyMigrationsOnStartup": "false"
+          }
+
+          def run_cmd(args):
+              try:
+                  res = subprocess.run(args, capture_output=True, text=True, check=False)
+                  return res.stdout.strip() if res.returncode == 0 else ""
+              except Exception:
+                  return ""
+
+          rev_raw = run_cmd([
+              "gcloud", "run", "revisions", "list",
+              f"--service={service}",
+              f"--region={region}",
+              f"--project={project}",
+              "--sort-by=~metadata.creationTimestamp",
+              "--limit=100",
+              "--format=json",
+          ])
+
+          revisions = []
+          if rev_raw:
+              try:
+                  revisions = json.loads(rev_raw)
+              except Exception:
+                  revisions = []
+
+          for desc in revisions:
+              containers = (desc.get("spec") or {}).get("containers") or []
+              if not containers:
+                  continue
+              for entry in containers[0].get("env") or []:
+                  name = entry.get("name", "")
+                  if not name:
+                      continue
+                  secret_ref = (entry.get("valueFrom") or {}).get("secretKeyRef") or {}
+                  sec_name = secret_ref.get("name", "")
+                  sec_key = secret_ref.get("key", "latest") or "latest"
+                  if sec_name and name not in secrets_map:
+                      secrets_map[name] = f"{sec_name}:{sec_key}"
+                  elif "value" in entry and entry["value"] is not None:
+                      val = str(entry["value"])
+                      if re.match(r"^(TelegramBot__|Telegram__|TELEGRAM_|AdminAccess__|AdminBootstrap__|Jwt__|Stripe__)", name):
+                          if name not in env_map and name not in secrets_map and val and not any(ch in val for ch in (" ", ",", "\n", "\r")):
+                              print(f"::add-mask::{val}", flush=True)
+                              env_map[name] = val
+
+          tg_keys = {"TelegramBot__Token", "TelegramBot__BotToken", "Telegram__BotToken", "TELEGRAM_BOT_TOKEN"}
+          has_tg = any(k in secrets_map or k in env_map for k in tg_keys)
+
+          if not has_tg:
+              if gh_tg_secret:
+                  secrets_map["TelegramBot__Token"] = f"{gh_tg_secret}:latest"
+                  has_tg = True
+              elif gh_tg_token and not any(ch in gh_tg_token for ch in (" ", ",", "\n", "\r")):
+                  print(f"::add-mask::{gh_tg_token}", flush=True)
+                  env_map["TelegramBot__Token"] = gh_tg_token
+                  has_tg = True
+
+          if not has_tg:
+              sec_list = run_cmd([
+                  "gcloud", "secrets", "list",
+                  f"--project={project}",
+                  "--format=value(name)",
+              ])
+              for full_name in [s.strip() for s in sec_list.splitlines() if s.strip()]:
+                  short_name = full_name.rsplit("/", 1)[-1]
+                  if "telegram" in short_name.lower():
+                      secrets_map["TelegramBot__Token"] = f"{short_name}:latest"
+                      has_tg = True
+                      break
+
+          print("Secret keys bound:", ", ".join(sorted(secrets_map.keys())), flush=True)
+          print("Env keys bound:", ", ".join(sorted(env_map.keys())), flush=True)
+
+          update_secrets = ",".join(f"{k}={v}" for k, v in secrets_map.items())
+          update_env_vars = ",".join(f"{k}={v}" for k, v in env_map.items())
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"update_secrets={update_secrets}\n")
+              f.write(f"update_env_vars={update_env_vars}\n")
+          PY
       - name: Deploy backend revision
         uses: google-github-actions/deploy-cloudrun@v2
         with:
@@ -149,8 +258,8 @@ jobs:
           flags: >-
             --allow-unauthenticated --port=8080 --min=1 --max=1 --no-cpu-throttling
             --service-account=${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
-            --update-env-vars=Database__ApplyMigrationsOnStartup=false
-            --set-secrets=ConnectionStrings__DefaultConnection=${{ vars.NEON_DATABASE_SECRET_NAME }}:latest
+            --update-env-vars=${{ steps.recover-config.outputs.update_env_vars }}
+            --update-secrets=${{ steps.recover-config.outputs.update_secrets }}
       - name: Resolve deployed backend URL
         id: backend-url
         shell: bash
@@ -193,4 +302,6 @@ jobs:
       - name: Verify production health
         run: |
           curl --fail --retry 10 --retry-delay 10 "${{ steps.backend-url.outputs.url }}/health/live"
+          echo ""
           curl --fail --retry 10 --retry-delay 10 "${{ steps.backend-url.outputs.url }}/health/ready"
+          echo ""
