@@ -1,0 +1,9 @@
+{
+  "common": {
+    "save": "Zapisz",
+    "cancel": "Anuluj",
+    "delete": "Usuń",
+    "loading": "Ładowanie...",
+    "close": "Zamknij"
+  }
+}

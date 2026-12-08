@@ -1,20 +1,36 @@
-﻿using System.Buffers.Binary;
+﻿using System.Net;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using HtmlToOpenXml;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Playwright;
 using ResumeMaker.Application.DTOs.Export;
 using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
-using A = DocumentFormat.OpenXml.Drawing;
-using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
-using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
 
 namespace ResumeMaker.Infrastructure.Services;
 
-public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
+public sealed class DocxResumeGenerator : IResumeDocumentGenerator
 {
+    private static readonly JsonSerializerOptions SafeJsJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.Default
+    };
+
+    private readonly string _frontendBaseUrl;
+
+    public DocxResumeGenerator(IConfiguration configuration)
+    {
+        _frontendBaseUrl = (configuration["Frontend:BaseUrl"]
+                            ?? configuration["FrontendUrl"]
+                            ?? "http://localhost:3000").TrimEnd('/');
+    }
+
     public ExportFormat Format => ExportFormat.Docx;
 
     public async Task<byte[]> GenerateAsync(
@@ -23,53 +39,227 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        byte[]? photoBytes = null;
+        string? photoDataUrl = null;
         if (photoStream is not null)
         {
-            using var photoBuffer = new MemoryStream();
-            await photoStream.CopyToAsync(photoBuffer, cancellationToken);
-            if (photoBuffer.Length > 0)
+            await using var ms = new MemoryStream();
+            await photoStream.CopyToAsync(ms, cancellationToken);
+            if (ms.Length > 0)
             {
-                photoBytes = photoBuffer.ToArray();
+                var bytes = ms.ToArray();
+                photoDataUrl = $"data:{DetectImageMimeType(bytes)};base64,{Convert.ToBase64String(bytes)}";
             }
         }
 
-        var fontFamily = ResolveFontFamily(snapshot.FontFamily);
-        var accentHex = ResolveAccentColorHex(snapshot.ColorScheme);
-        var language = ResolveLanguage(snapshot.Language);
+        var resolvedFont = ResolveWordFontName(snapshot.FontFamily);
+
+        var payload = new
+        {
+            templateId = snapshot.TemplateId,
+            title = snapshot.Title,
+            contentJson = string.IsNullOrWhiteSpace(snapshot.ContentJson) ? "{}" : snapshot.ContentJson,
+            colorScheme = snapshot.ColorScheme,
+            fontFamily = snapshot.FontFamily,
+            language = snapshot.Language,
+            blocksOrder = snapshot.BlocksOrder,
+            photoUrl = photoDataUrl
+        };
+
+        var serializedPayload = JsonSerializer.Serialize(payload, SafeJsJsonOptions);
+
+        string wordHtml;
+        IBrowserContext? context = null;
+        try
+        {
+            var browser = await PlaywrightBrowserProvider.GetBrowserAsync(cancellationToken);
+            context = await browser.NewContextAsync(new BrowserNewContextOptions
+            {
+                ViewportSize = new ViewportSize { Width = 794, Height = 1123 },
+                DeviceScaleFactor = 2
+            });
+
+            var page = await context.NewPageAsync();
+            await page.AddInitScriptAsync($"window.__RESUME_PRINT_PAYLOAD__ = {serializedPayload};");
+
+            await page.GotoAsync($"{_frontendBaseUrl}/print", new PageGotoOptions
+            {
+                WaitUntil = WaitUntilState.NetworkIdle,
+                Timeout = 30_000
+            });
+
+            await page.WaitForSelectorAsync("[data-resume-ready='true']", new PageWaitForSelectorOptions
+            {
+                Timeout = 10_000
+            });
+
+            await page.EvaluateAsync("() => document.fonts ? document.fonts.ready : Promise.resolve()");
+
+            wordHtml = await page.EvaluateAsync<string>(SerializeDomForWordScript, resolvedFont);
+        }
+        catch (PlaywrightException)
+        {
+            // Fallback для юніт-тестів та середовищ без встановленого Chromium або запущеного фронтенду
+            wordHtml = BuildFallbackHtml(snapshot, photoDataUrl, resolvedFont);
+        }
+        finally
+        {
+            if (context is not null)
+            {
+                await context.CloseAsync();
+            }
+        }
 
         using var outputStream = new MemoryStream();
-
-        using (var wordDocument = WordprocessingDocument.Create(
+        using (var wordDoc = WordprocessingDocument.Create(
                    outputStream,
                    WordprocessingDocumentType.Document,
                    autoSave: true))
         {
-            var mainPart = wordDocument.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body());
-            var body = mainPart.Document.Body!;
+            var mainPart = wordDoc.AddMainDocumentPart();
 
-            ConfigurePageMargins(body);
+            // Явно визначаємо DocDefaults і стиль Normal, щоб Word не використовував Times New Roman
+            var stylesPart = mainPart.AddNewPart<StyleDefinitionsPart>();
+            stylesPart.Styles = new Styles(
+                new DocDefaults(
+                    new RunPropertiesDefault(
+                        new RunPropertiesBaseStyle(
+                            new RunFonts
+                            {
+                                Ascii = resolvedFont,
+                                HighAnsi = resolvedFont,
+                                ComplexScript = resolvedFont
+                            },
+                            new FontSize { Val = "20" },
+                            new FontSizeComplexScript { Val = "20" }
+                        )
+                    ),
+                    new ParagraphPropertiesDefault(
+                        new ParagraphPropertiesBaseStyle(
+                            new SpacingBetweenLines { After = "40", Line = "250", LineRule = LineSpacingRuleValues.Auto }
+                        )
+                    )
+                ),
+                new Style(
+                    new StyleName { Val = "Normal" },
+                    new PrimaryStyle(),
+                    new StyleRunProperties(
+                        new RunFonts
+                        {
+                            Ascii = resolvedFont,
+                            HighAnsi = resolvedFont,
+                            ComplexScript = resolvedFont
+                        },
+                        new FontSize { Val = "20" },
+                        new FontSizeComplexScript { Val = "20" }
+                    )
+                )
+                {
+                    Type = StyleValues.Paragraph,
+                    StyleId = "Normal",
+                    Default = true
+                }
+            );
+            stylesPart.Styles.Save();
 
-            if (photoBytes is not null)
+            var body = new Body();
+            mainPart.Document = new Document(body);
+
+            if (!string.IsNullOrWhiteSpace(wordHtml))
             {
-                AppendPhotoParagraph(mainPart, body, photoBytes, snapshot.PhotoContentType);
+                var converter = new HtmlConverter(mainPart);
+                await converter.ParseBody(wordHtml, cancellationToken);
             }
 
-            var titleText = string.IsNullOrWhiteSpace(snapshot.Title)
-                ? (language switch { "en" => "Resume", "pl" => "CV", _ => "Резюме" })
-                : snapshot.Title.Trim();
+            // Пост-обробка таблиць у Word: прибираємо рамки та оформлюємо двоколонковий Pro-макет
+            foreach (var table in body.Descendants<Table>())
+            {
+                var tblPr = table.GetFirstChild<TableProperties>() ?? table.PrependChild(new TableProperties());
+                tblPr.TableBorders = new TableBorders(
+                    new TopBorder { Val = BorderValues.None },
+                    new BottomBorder { Val = BorderValues.None },
+                    new LeftBorder { Val = BorderValues.None },
+                    new RightBorder { Val = BorderValues.None },
+                    new InsideHorizontalBorder { Val = BorderValues.None },
+                    new InsideVerticalBorder { Val = BorderValues.None }
+                );
 
-            body.AppendChild(CreateStyledParagraph(
-                text: titleText,
-                fontFamily: fontFamily,
-                fontSizeHalfPoints: "40",
-                colorHex: accentHex,
-                bold: true,
-                spaceAfterTwips: "160"));
+                var firstRow = table.Elements<TableRow>().FirstOrDefault();
+                var cells = firstRow?.Elements<TableCell>().ToList();
+                if (firstRow is not null && cells is { Count: 2 })
+                {
+                    var leftShading = cells[0].TableCellProperties?.Shading;
+                    var hasDarkSidebar = leftShading?.Fill?.Value is { Length: 6 } fill
+                        && !fill.Equals("FFFFFF", StringComparison.OrdinalIgnoreCase)
+                        && !fill.Equals("auto", StringComparison.OrdinalIgnoreCase);
 
-            RenderContentSections(body, snapshot.ContentJson, snapshot.BlocksOrder, fontFamily, accentHex, language);
+                    if (hasDarkSidebar)
+                    {
+                        // Розтягуємо двоколонкову таблицю на повну висоту аркуша A4
+                        var trPr = firstRow.GetFirstChild<TableRowProperties>() ?? firstRow.PrependChild(new TableRowProperties());
+                        trPr.AppendChild(new TableRowHeight
+                        {
+                            Val = 14600,
+                            HeightType = HeightRuleValues.AtLeast
+                        });
+
+                        var leftProps = cells[0].TableCellProperties ?? cells[0].PrependChild(new TableCellProperties());
+                        leftProps.TableCellMargin = new TableCellMargin(
+                            new TopMargin { Width = "320", Type = TableWidthUnitValues.Dxa },
+                            new BottomMargin { Width = "320", Type = TableWidthUnitValues.Dxa },
+                            new LeftMargin { Width = "260", Type = TableWidthUnitValues.Dxa },
+                            new RightMargin { Width = "260", Type = TableWidthUnitValues.Dxa }
+                        );
+
+                        var rightProps = cells[1].TableCellProperties ?? cells[1].PrependChild(new TableCellProperties());
+                        rightProps.TableCellMargin = new TableCellMargin(
+                            new TopMargin { Width = "280", Type = TableWidthUnitValues.Dxa },
+                            new BottomMargin { Width = "280", Type = TableWidthUnitValues.Dxa },
+                            new LeftMargin { Width = "340", Type = TableWidthUnitValues.Dxa },
+                            new RightMargin { Width = "160", Type = TableWidthUnitValues.Dxa }
+                        );
+                    }
+                }
+            }
+
+            while (body.LastChild is Paragraph lastP
+            && string.IsNullOrWhiteSpace(lastP.InnerText)
+            && !lastP.Descendants<Drawing>().Any())
+            {
+                lastP.Remove();
+            }
+
+            // Word завжди вимагає абзац після таблиці — робимо його висотою 1pt, щоб він не переносився на 2-гу сторінку
+            if (body.LastChild is Table)
+            {
+                body.AppendChild(new Paragraph(
+                    new ParagraphProperties(
+                        new SpacingBetweenLines
+                        {
+                            Before = "0",
+                            After = "0",
+                            Line = "20",
+                            LineRule = LineSpacingRuleValues.Exact
+                        },
+                        new ParagraphMarkRunProperties(new FontSize { Val = "2" })
+                    )
+                ));
+            }
+
+            body.AppendChild(new SectionProperties(
+                new PageSize
+                {
+                    Width = 11906,
+                    Height = 16838
+                },
+                new PageMargin
+                {
+                    Top = 280,
+                    Bottom = 280,
+                    Left = 420,
+                    Right = 420
+                }));
 
             mainPart.Document.Save();
         }
@@ -77,115 +267,101 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
         return outputStream.ToArray();
     }
 
-    private static void ConfigurePageMargins(Body body)
+    private static string BuildFallbackHtml(ExportSnapshot snapshot, string? photoDataUrl, string resolvedFont)
     {
-        body.AppendChild(new SectionProperties(
-            new PageMargin
-            {
-                Top = 1000,
-                Bottom = 1000,
-                Left = 1100,
-                Right = 1100
-            }));
-    }
+        var isUk = string.Equals(snapshot.Language, "uk", StringComparison.OrdinalIgnoreCase);
+        var sb = new StringBuilder();
+        sb.Append($"<div style=\"font-family:{WebUtility.HtmlEncode(resolvedFont)};color:#111827;\">");
 
-    private static void RenderContentSections(
-        Body body,
-        string contentJson,
-        string? blocksOrderRaw,
-        string fontFamily,
-        string accentHex,
-        string language)
-    {
-        if (string.IsNullOrWhiteSpace(contentJson))
-            return;
-
-        JsonDocument doc;
-        try
+        if (!string.IsNullOrWhiteSpace(photoDataUrl))
         {
-            doc = JsonDocument.Parse(contentJson);
-        }
-        catch (JsonException)
-        {
-            body.AppendChild(CreateStyledParagraph(contentJson, fontFamily, "22", "222222", false, "100"));
-            return;
+            sb.Append($"<p><img src=\"{photoDataUrl}\" width=\"96\" height=\"96\" /></p>");
         }
 
-        using (doc)
+        if (!string.IsNullOrWhiteSpace(snapshot.Title))
         {
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                RenderJsonElement(body, doc.RootElement, fontFamily, indentLevel: 0);
-                return;
-            }
+            sb.Append($"<p style=\"font-size:18pt;font-weight:bold;\">{WebUtility.HtmlEncode(snapshot.Title)}</p>");
+        }
 
-            var properties = new Dictionary<string, JsonProperty>(StringComparer.OrdinalIgnoreCase);
-            foreach (var prop in doc.RootElement.EnumerateObject())
+        if (!string.IsNullOrWhiteSpace(snapshot.ContentJson))
+        {
+            try
             {
-                properties[prop.Name] = prop;
-            }
-
-            var orderedKeys = ParseBlocksOrder(blocksOrderRaw);
-            var renderedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var key in orderedKeys)
-            {
-                if (properties.TryGetValue(key, out var prop) && !IsEmptyValue(prop.Value))
+                using var doc = JsonDocument.Parse(snapshot.ContentJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
                 {
-                    AppendSection(body, prop.Name, prop.Value, fontFamily, accentHex, language);
-                    renderedKeys.Add(prop.Name);
+                    var sections = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        sections[prop.Name] = prop.Value;
+                    }
+
+                    var orderedKeys = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(snapshot.BlocksOrder))
+                    {
+                        try
+                        {
+                            var parsedOrder = JsonSerializer.Deserialize<List<string>>(snapshot.BlocksOrder);
+                            if (parsedOrder is not null)
+                            {
+                                foreach (var key in parsedOrder)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(key) && !orderedKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                                    {
+                                        orderedKeys.Add(key);
+                                    }
+                                }
+                            }
+                        }
+                        catch (JsonException)
+                        {
+                            // Ігноруємо невалідний JSON порядку блоків
+                        }
+                    }
+
+                    foreach (var key in sections.Keys)
+                    {
+                        if (!orderedKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                        {
+                            orderedKeys.Add(key);
+                        }
+                    }
+
+                    foreach (var key in orderedKeys)
+                    {
+                        if (!sections.TryGetValue(key, out var element))
+                            continue;
+
+                        var sectionTitle = GetSectionTitle(key, isUk);
+                        sb.Append($"<p style=\"font-size:11pt;font-weight:bold;margin-top:10pt;\">{WebUtility.HtmlEncode(sectionTitle)}</p>");
+                        AppendJsonSection(sb, element);
+                    }
                 }
             }
-
-            foreach (var prop in doc.RootElement.EnumerateObject())
+            catch (JsonException)
             {
-                if (renderedKeys.Contains(prop.Name) || IsEmptyValue(prop.Value))
-                    continue;
-
-                AppendSection(body, prop.Name, prop.Value, fontFamily, accentHex, language);
+                // Ігноруємо невалідний JSON контенту
             }
         }
+
+        sb.Append("</div>");
+        return sb.ToString();
     }
 
-    private static void AppendSection(
-        Body body,
-        string rawKey,
-        JsonElement value,
-        string fontFamily,
-        string accentHex,
-        string language)
-    {
-        var sectionTitle = LocalizeSectionTitle(rawKey, language);
+    private static string GetSectionTitle(string key, bool isUk) =>
+        key.Trim().ToLowerInvariant() switch
+        {
+            "summary" => isUk ? "ПРО СЕБЕ" : "SUMMARY",
+            "experience" => isUk ? "ДОСВІД РОБОТИ" : "EXPERIENCE",
+            "skills" => isUk ? "НАВИЧКИ" : "SKILLS",
+            "education" => isUk ? "ОСВІТА" : "EDUCATION",
+            "languages" => isUk ? "МОВИ" : "LANGUAGES",
+            "projects" => isUk ? "ПРОЄКТИ" : "PROJECTS",
+            "certifications" => isUk ? "СЕРТИФІКАТИ" : "CERTIFICATIONS",
+            _ => key.Trim().ToUpperInvariant()
+        };
 
-        var heading = CreateStyledParagraph(
-            text: sectionTitle.ToUpperInvariant(),
-            fontFamily: fontFamily,
-            fontSizeHalfPoints: "26",
-            colorHex: accentHex,
-            bold: true,
-            spaceBeforeTwips: "220",
-            spaceAfterTwips: "80");
-
-        heading.ParagraphProperties ??= new ParagraphProperties();
-        heading.ParagraphProperties.AppendChild(new ParagraphBorders(
-            new BottomBorder
-            {
-                Val = BorderValues.Single,
-                Color = accentHex,
-                Size = 6,
-                Space = 4
-            }));
-
-        body.AppendChild(heading);
-
-        RenderJsonElement(body, value, fontFamily, indentLevel: 0);
-    }
-
-    private static void RenderJsonElement(
-        Body body,
-        JsonElement element,
-        string fontFamily,
-        int indentLevel)
+    private static void AppendJsonSection(StringBuilder sb, JsonElement element)
     {
         switch (element.ValueKind)
         {
@@ -193,382 +369,486 @@ public sealed partial class DocxResumeGenerator : IResumeDocumentGenerator
                 var str = element.GetString();
                 if (!string.IsNullOrWhiteSpace(str))
                 {
-                    foreach (var line in str.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        body.AppendChild(CreateStyledParagraph(
-                            text: line.Trim(),
-                            fontFamily: fontFamily,
-                            fontSizeHalfPoints: "22",
-                            colorHex: "222222",
-                            bold: false,
-                            spaceAfterTwips: "80",
-                            leftIndentTwips: indentLevel * 240));
-                    }
+                    sb.Append($"<p>{WebUtility.HtmlEncode(str)}</p>");
                 }
                 break;
 
-            case JsonValueKind.Number:
-            case JsonValueKind.True:
-            case JsonValueKind.False:
-                body.AppendChild(CreateStyledParagraph(
-                    text: element.ToString(),
-                    fontFamily: fontFamily,
-                    fontSizeHalfPoints: "22",
-                    colorHex: "222222",
-                    bold: false,
-                    spaceAfterTwips: "80",
-                    leftIndentTwips: indentLevel * 240));
-                break;
-
             case JsonValueKind.Array:
+                var inlineItems = new List<string>();
                 foreach (var item in element.EnumerateArray())
                 {
-                    if (IsEmptyValue(item))
-                        continue;
+                    if (item.ValueKind == JsonValueKind.String)
+                    {
+                        var val = item.GetString();
+                        if (!string.IsNullOrWhiteSpace(val))
+                            inlineItems.Add(WebUtility.HtmlEncode(val));
+                    }
+                    else if (item.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in item.EnumerateObject())
+                        {
+                            if (prop.Value.ValueKind == JsonValueKind.String)
+                            {
+                                var val = prop.Value.GetString();
+                                if (!string.IsNullOrWhiteSpace(val))
+                                    sb.Append($"<p>{WebUtility.HtmlEncode(val)}</p>");
+                            }
+                        }
+                    }
+                }
 
-                    if (item.ValueKind is JsonValueKind.String or JsonValueKind.Number)
-                    {
-                        body.AppendChild(CreateStyledParagraph(
-                            text: $"• {item}",
-                            fontFamily: fontFamily,
-                            fontSizeHalfPoints: "22",
-                            colorHex: "222222",
-                            bold: false,
-                            spaceAfterTwips: "60",
-                            leftIndentTwips: (indentLevel + 1) * 240));
-                    }
-                    else
-                    {
-                        RenderJsonElement(body, item, fontFamily, indentLevel);
-                        body.AppendChild(CreateStyledParagraph(
-                            text: string.Empty,
-                            fontFamily: fontFamily,
-                            fontSizeHalfPoints: "12",
-                            colorHex: "222222",
-                            bold: false,
-                            spaceAfterTwips: "40"));
-                    }
+                if (inlineItems.Count > 0)
+                {
+                    sb.Append($"<p>{string.Join(" • ", inlineItems)}</p>");
                 }
                 break;
 
             case JsonValueKind.Object:
                 foreach (var prop in element.EnumerateObject())
                 {
-                    if (IsEmptyValue(prop.Value))
-                        continue;
-
-                    if (prop.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+                    if (prop.Value.ValueKind == JsonValueKind.String)
                     {
-                        var isPrimaryField = prop.Name.Equals("position", StringComparison.OrdinalIgnoreCase) ||
-                                             prop.Name.Equals("title", StringComparison.OrdinalIgnoreCase) ||
-                                             prop.Name.Equals("degree", StringComparison.OrdinalIgnoreCase) ||
-                                             prop.Name.Equals("fullName", StringComparison.OrdinalIgnoreCase) ||
-                                             prop.Name.Equals("name", StringComparison.OrdinalIgnoreCase);
-
-                        var textValue = prop.Value.ToString();
-                        if (string.IsNullOrWhiteSpace(textValue))
-                            continue;
-
-                        body.AppendChild(CreateStyledParagraph(
-                            text: textValue,
-                            fontFamily: fontFamily,
-                            fontSizeHalfPoints: isPrimaryField ? "24" : "22",
-                            colorHex: isPrimaryField ? "111111" : "333333",
-                            bold: isPrimaryField,
-                            spaceAfterTwips: "60",
-                            leftIndentTwips: indentLevel * 240));
-                    }
-                    else
-                    {
-                        RenderJsonElement(body, prop.Value, fontFamily, indentLevel + 1);
+                        var val = prop.Value.GetString();
+                        if (!string.IsNullOrWhiteSpace(val))
+                            sb.Append($"<p>{WebUtility.HtmlEncode(val)}</p>");
                     }
                 }
                 break;
         }
     }
 
-    private static Paragraph CreateStyledParagraph(
-        string text,
-        string fontFamily,
-        string fontSizeHalfPoints,
-        string colorHex,
-        bool bold,
-        string? spaceAfterTwips = null,
-        string? spaceBeforeTwips = null,
-        int leftIndentTwips = 0)
+    private const string SerializeDomForWordScript = """
+        (defaultFont) => {
+            const root = document.querySelector('#resume-print-area')
+                || document.querySelector('[data-resume-ready="true"]');
+            if (!root) return '';
+
+            const pxToPt = (pxStr) => {
+                const n = parseFloat(pxStr);
+                if (!n || Number.isNaN(n)) return '';
+                return `${(n * 0.75).toFixed(1)}pt`;
+            };
+
+            // Універсальний парсер кольорів (підтримує oklch, lab, color(srgb), rgb, rgba, hex)
+            const colorCanvas = document.createElement('canvas');
+            colorCanvas.width = 1;
+            colorCanvas.height = 1;
+            const colorCtx = colorCanvas.getContext('2d', { willReadFrequently: true });
+            const colorCache = new Map();
+
+            const toHexColor = (cssColor) => {
+                if (!cssColor || cssColor === 'transparent' || cssColor === 'rgba(0, 0, 0, 0)') return '';
+                if (colorCache.has(cssColor)) return colorCache.get(cssColor);
+
+                let result = '';
+                if (colorCtx) {
+                    colorCtx.clearRect(0, 0, 1, 1);
+                    colorCtx.fillStyle = 'rgba(0, 0, 0, 0)';
+                    colorCtx.fillStyle = cssColor;
+                    colorCtx.fillRect(0, 0, 1, 1);
+                    const data = colorCtx.getImageData(0, 0, 1, 1).data;
+                    if (data[3] > 10) {
+                        const r = data[0].toString(16).padStart(2, '0');
+                        const g = data[1].toString(16).padStart(2, '0');
+                        const b = data[2].toString(16).padStart(2, '0');
+                        result = `#${r}${g}${b}`;
+                    }
+                } else if (cssColor.startsWith('#')) {
+                    result = cssColor;
+                }
+
+                colorCache.set(cssColor, result);
+                return result;
+            };
+
+            const resolveFont = (computedFont) => {
+                const first = (computedFont || '').split(',')[0].replace(/['"]/g, '').trim();
+                const webOnlyFonts = ['inter', 'roboto', 'ui-sans-serif', 'system-ui', 'sans-serif'];
+                if (!first || first.startsWith('__') || first.startsWith('var(') || webOnlyFonts.includes(first.toLowerCase())) {
+                    return defaultFont || 'Calibri';
+                }
+                return first;
+            };
+
+            const getPhotoInfo = (el) => {
+                if (el.tagName === 'IMG') {
+                    return { img: el, frame: el };
+                }
+                if (el.children.length === 1 && el.children[0].tagName === 'IMG') {
+                    return { img: el.children[0], frame: el };
+                }
+                return null;
+            };
+
+            const rasterizeImage = (imgEl, frameEl) => {
+                const rect = frameEl.getBoundingClientRect();
+                let w = Math.max(1, Math.round(rect.width));
+                let h = Math.max(1, Math.round(rect.height));
+
+                const frameStyle = window.getComputedStyle(frameEl);
+                const imgStyle = window.getComputedStyle(imgEl);
+                const radiusStr = frameStyle.borderTopLeftRadius || imgStyle.borderTopLeftRadius || '0px';
+                const isCircle = (radiusStr.includes('%') && parseFloat(radiusStr) >= 50)
+                    || (parseFloat(radiusStr) >= Math.min(w, h) / 2 - 2);
+
+                if (isCircle) {
+                    const size = Math.min(w, h);
+                    w = size;
+                    h = size;
+                }
+
+                const radiusPx = isCircle
+                    ? w / 2
+                    : (radiusStr.includes('%')
+                        ? (parseFloat(radiusStr) / 100) * Math.min(w, h)
+                        : parseFloat(radiusStr) || 0);
+
+                const borderWidth = parseFloat(frameStyle.borderTopWidth) || parseFloat(imgStyle.borderTopWidth) || 0;
+                const borderColor = toHexColor(frameStyle.borderTopColor) || toHexColor(imgStyle.borderTopColor);
+
+                const scale = 3;
+                const canvas = document.createElement('canvas');
+                canvas.width = w * scale;
+                canvas.height = h * scale;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return null;
+
+                ctx.scale(scale, scale);
+
+                const drawRoundedPath = (inset) => {
+                    const r = Math.max(0, Math.min(radiusPx - inset, (w - inset * 2) / 2, (h - inset * 2) / 2));
+                    ctx.beginPath();
+                    ctx.moveTo(inset + r, inset);
+                    ctx.arcTo(w - inset, inset, w - inset, h - inset, r);
+                    ctx.arcTo(w - inset, h - inset, inset, h - inset, r);
+                    ctx.arcTo(inset, h - inset, inset, inset, r);
+                    ctx.arcTo(inset, inset, w - inset, inset, r);
+                    ctx.closePath();
+                };
+
+                ctx.save();
+                if (radiusPx > 0) {
+                    drawRoundedPath(0);
+                    ctx.clip();
+                }
+
+                const nw = imgEl.naturalWidth || w;
+                const nh = imgEl.naturalHeight || h;
+                const targetRatio = w / h;
+                const srcRatio = nw / nh;
+
+                let sx = 0, sy = 0, sw = nw, sh = nh;
+                if (srcRatio > targetRatio) {
+                    sw = nh * targetRatio;
+                    sx = (nw - sw) / 2;
+                } else {
+                    sh = nw / targetRatio;
+                    sy = (nh - sh) / 2;
+                }
+
+                ctx.drawImage(imgEl, sx, sy, sw, sh, 0, 0, w, h);
+                ctx.restore();
+
+                if (borderWidth > 0 && borderColor) {
+                    ctx.save();
+                    drawRoundedPath(borderWidth / 2);
+                    ctx.lineWidth = borderWidth;
+                    ctx.strokeStyle = borderColor;
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                const out = document.createElement('img');
+                out.src = canvas.toDataURL('image/png');
+                out.setAttribute('width', String(w));
+                out.setAttribute('height', String(h));
+                out.setAttribute('style', `width:${w}px;height:${h}px;`);
+                return out;
+            };
+
+            const buildTextStyle = (cs) => {
+                const styles = [];
+                const textColor = toHexColor(cs.color) || '#111827';
+                styles.push(`color:${textColor}`);
+                styles.push(`font-family:${resolveFont(cs.fontFamily)}`);
+
+                const fontSize = pxToPt(cs.fontSize);
+                if (fontSize) styles.push(`font-size:${fontSize}`);
+
+                if (cs.fontWeight && cs.fontWeight !== '400' && cs.fontWeight !== 'normal') {
+                    styles.push(`font-weight:${cs.fontWeight}`);
+                }
+                if (cs.fontStyle === 'italic') styles.push('font-style:italic');
+                return styles.join(';');
+            };
+
+            const buildBoxStyle = (el, options = {}) => {
+                const cs = window.getComputedStyle(el);
+                const styles = [buildTextStyle(cs)];
+
+                if (!options.skipBg) {
+                    const bgColor = toHexColor(cs.backgroundColor);
+                    if (bgColor && bgColor !== '#ffffff') {
+                        styles.push(`background-color:${bgColor}`);
+                    }
+                }
+
+                if (cs.textAlign && cs.textAlign !== 'start' && cs.textAlign !== 'left') {
+                    styles.push(`text-align:${cs.textAlign}`);
+                }
+
+                if (!options.skipSpacing) {
+                    const mt = pxToPt(cs.marginTop);
+                    const mb = pxToPt(cs.marginBottom);
+                    const pt = pxToPt(cs.paddingTop);
+                    const pb = pxToPt(cs.paddingBottom);
+                    const pl = pxToPt(cs.paddingLeft);
+                    const pr = pxToPt(cs.paddingRight);
+                    if (mt && mt !== '0.0pt') styles.push(`margin-top:${mt}`);
+                    if (mb && mb !== '0.0pt') styles.push(`margin-bottom:${mb}`);
+                    if (pt && pt !== '0.0pt') styles.push(`padding-top:${pt}`);
+                    if (pb && pb !== '0.0pt') styles.push(`padding-bottom:${pb}`);
+                    if (pl && pl !== '0.0pt') styles.push(`padding-left:${pl}`);
+                    if (pr && pr !== '0.0pt') styles.push(`padding-right:${pr}`);
+                }
+
+                if (!options.skipBorders) {
+                    for (const side of ['top', 'bottom', 'left', 'right']) {
+                        const bStyle = cs.getPropertyValue(`border-${side}-style`);
+                        const bWidth = parseFloat(cs.getPropertyValue(`border-${side}-width`));
+                        const bColor = toHexColor(cs.getPropertyValue(`border-${side}-color`));
+                        if (bStyle && bStyle !== 'none' && bWidth > 0 && bColor) {
+                            styles.push(`border-${side}:${Math.max(1, Math.round(bWidth))}px ${bStyle} ${bColor}`);
+                        }
+                    }
+                }
+
+                return styles.join(';');
+            };
+
+            const appendStyledChildren = (targetEl, sourceEl) => {
+                const sourceCs = window.getComputedStyle(sourceEl);
+                const textStyle = buildTextStyle(sourceCs);
+                const isUppercase = sourceCs.textTransform === 'uppercase';
+
+                for (const child of Array.from(sourceEl.childNodes)) {
+                    if (child.nodeType === Node.TEXT_NODE) {
+                        const rawTxt = child.textContent;
+                        const txt = isUppercase && rawTxt ? rawTxt.toUpperCase() : rawTxt;
+                        if (txt && txt.trim().length > 0) {
+                            const span = document.createElement('span');
+                            span.setAttribute('style', textStyle);
+                            span.textContent = txt;
+                            targetEl.appendChild(span);
+                        } else if (txt) {
+                            targetEl.appendChild(document.createTextNode(txt));
+                        }
+                    } else if (child.nodeType === Node.ELEMENT_NODE) {
+                        const converted = convertNode(child, false);
+                        if (converted) targetEl.appendChild(converted);
+                    }
+                }
+            };
+
+            const convertNode = (el, isRoot = false) => {
+                const cs = window.getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+                if (el.tagName === 'svg' || el.tagName === 'SVG') return null;
+
+                // Ігноруємо порожні декоративні елементи без тексту та зображень
+                if (el.children.length === 0 && !(el.textContent || '').trim() && el.tagName !== 'IMG' && el.tagName !== 'BR') {
+                    return null;
+                }
+
+                const photo = getPhotoInfo(el);
+                if (photo) {
+                    return rasterizeImage(photo.img, photo.frame);
+                }
+
+                const visibleChildren = Array.from(el.children).filter((child) => {
+                    if (child.tagName === 'svg' || child.tagName === 'SVG') return false;
+                    const cStyle = window.getComputedStyle(child);
+                    const r = child.getBoundingClientRect();
+                    return cStyle.display !== 'none' && cStyle.visibility !== 'hidden' && (r.width > 0 || r.height > 0);
+                });
+
+                const isFlexOrGrid = cs.display.includes('flex') || cs.display.includes('grid');
+
+                // Бейджі навичок (flex-wrap)
+                if (isFlexOrGrid && cs.flexWrap === 'wrap' && visibleChildren.length > 0 && visibleChildren.every((c) => c.children.length === 0)) {
+                    const containerWidth = el.getBoundingClientRect().width;
+                    const isNarrowSidebar = containerWidth > 0 && containerWidth < 300;
+
+                    if (isNarrowSidebar) {
+                        const listDiv = document.createElement('div');
+                        listDiv.setAttribute('style', buildBoxStyle(el, { skipBg: true, skipSpacing: isRoot }));
+
+                        visibleChildren.forEach((badge) => {
+                            const itemP = document.createElement('p');
+                            const badgeCs = window.getComputedStyle(badge);
+                            itemP.setAttribute('style', `${buildTextStyle(badgeCs)};margin-bottom:3pt;`);
+                            itemP.textContent = `• ${(badge.textContent || '').trim()}`;
+                            listDiv.appendChild(itemP);
+                        });
+                        return listDiv;
+                    }
+
+                    const wrapP = document.createElement('p');
+                    wrapP.setAttribute('style', buildBoxStyle(el, { skipBg: true, skipSpacing: isRoot }));
+
+                    visibleChildren.forEach((badge, idx) => {
+                        const span = document.createElement('span');
+                        span.setAttribute('style', buildBoxStyle(badge));
+                        span.textContent = badge.textContent || '';
+                        wrapP.appendChild(span);
+                        if (idx < visibleChildren.length - 1) {
+                            wrapP.appendChild(document.createTextNode('  •  '));
+                        }
+                    });
+                    return wrapP;
+                }
+
+                if (isFlexOrGrid && visibleChildren.length > 1) {
+                    const rows = [];
+                    for (const child of visibleChildren) {
+                        const rect = child.getBoundingClientRect();
+                        const existingRow = rows.find((r) =>
+                            rect.top < r.bottom - 2 && rect.bottom > r.top + 2
+                        );
+                        if (existingRow) {
+                            existingRow.items.push({ el: child, rect });
+                            existingRow.top = Math.min(existingRow.top, rect.top);
+                            existingRow.bottom = Math.max(existingRow.bottom, rect.bottom);
+                        } else {
+                            rows.push({
+                                top: rect.top,
+                                bottom: rect.bottom,
+                                items: [{ el: child, rect }]
+                            });
+                        }
+                    }
+
+                    const hasHorizontalRow = rows.some((r) => r.items.length > 1);
+                    if (hasHorizontalRow) {
+                        const containerRect = el.getBoundingClientRect();
+                        const table = document.createElement('table');
+                        table.setAttribute('border', '0');
+                        table.setAttribute('cellpadding', '0');
+                        table.setAttribute('cellspacing', '0');
+                        table.setAttribute('width', '100%');
+                        table.setAttribute('style', buildBoxStyle(el, { skipSpacing: true }));
+
+                        for (const row of rows) {
+                            const tr = document.createElement('tr');
+                            row.items.sort((a, b) => a.rect.left - b.rect.left);
+
+                            row.items.forEach((item, colIdx) => {
+                                const td = document.createElement('td');
+                                const itemCs = window.getComputedStyle(item.el);
+                                const cellPhoto = getPhotoInfo(item.el);
+                                const cellBg = toHexColor(itemCs.backgroundColor);
+
+                                if (cellBg && cellBg !== '#ffffff' && cellPhoto === null) {
+                                    td.setAttribute('bgcolor', cellBg);
+                                }
+
+                                const widthPct = containerRect.width > 0
+                                    ? Math.max(5, Math.round((item.rect.width / containerRect.width) * 100))
+                                    : Math.floor(100 / row.items.length);
+
+                                const isRightAligned = colIdx === row.items.length - 1
+                                    && row.items.length === 2
+                                    && (itemCs.textAlign === 'right'
+                                        || cellPhoto !== null
+                                        || item.rect.left > containerRect.left + containerRect.width * 0.55);
+
+                                const tdStyles = [
+                                    'vertical-align:top',
+                                    `width:${widthPct}%`,
+                                    isRightAligned ? 'text-align:right' : '',
+                                    buildBoxStyle(item.el, {
+                                        skipSpacing: true,
+                                        skipBorders: cellPhoto !== null,
+                                        skipBg: cellPhoto !== null
+                                    })
+                                ].filter(Boolean).join(';');
+
+                                td.setAttribute('style', tdStyles);
+
+                                if (cellPhoto) {
+                                    const rasterized = rasterizeImage(cellPhoto.img, cellPhoto.frame);
+                                    if (rasterized) td.appendChild(rasterized);
+                                } else {
+                                    appendStyledChildren(td, item.el);
+                                }
+
+                                tr.appendChild(td);
+                            });
+
+                            table.appendChild(tr);
+                        }
+                        return table;
+                    }
+                }
+
+                // Не використовуємо H1-H4 і UL/LI без маркерів, щоб Word не додавав системні відступи та крапки
+                const isHeading = ['H1', 'H2', 'H3', 'H4'].includes(el.tagName);
+                const isUnstyledList = (el.tagName === 'UL' || el.tagName === 'OL') && cs.listStyleType === 'none';
+                const isUnstyledListItem = el.tagName === 'LI' && cs.listStyleType === 'none';
+
+                let tag = 'div';
+                if (isHeading || isUnstyledListItem) {
+                    tag = 'p';
+                } else if (isUnstyledList) {
+                    tag = 'div';
+                } else if (['P', 'SPAN', 'STRONG', 'EM', 'B', 'I', 'UL', 'OL', 'LI', 'TABLE', 'TR', 'TD', 'TH', 'BR'].includes(el.tagName)) {
+                    tag = el.tagName.toLowerCase();
+                }
+
+                const clone = document.createElement(tag);
+                clone.setAttribute('style', buildBoxStyle(el, { skipSpacing: isRoot, skipBg: isRoot }));
+                appendStyledChildren(clone, el);
+
+                return clone;
+            };
+
+            const result = convertNode(root, true);
+            return result ? result.outerHTML : '';
+        }
+        """;
+
+    private static string ResolveWordFontName(string? fontKey)
     {
-        var runProps = new RunProperties(
-            new RunFonts
-            {
-                Ascii = fontFamily,
-                HighAnsi = fontFamily,
-                ComplexScript = fontFamily
-            },
-            new FontSize { Val = fontSizeHalfPoints },
-            new FontSizeComplexScript { Val = fontSizeHalfPoints },
-            new Color { Val = colorHex });
+        if (string.IsNullOrWhiteSpace(fontKey))
+            return "Calibri";
 
-        if (bold)
+        return fontKey.Trim().ToLowerInvariant() switch
         {
-            runProps.AppendChild(new Bold());
-        }
-
-        var paragraphProps = new ParagraphProperties();
-        if (spaceBeforeTwips is not null || spaceAfterTwips is not null)
-        {
-            paragraphProps.AppendChild(new SpacingBetweenLines
-            {
-                Before = spaceBeforeTwips,
-                After = spaceAfterTwips
-            });
-        }
-
-        if (leftIndentTwips > 0)
-        {
-            paragraphProps.AppendChild(new Indentation { Left = leftIndentTwips.ToString() });
-        }
-
-        var run = new Run(runProps, new Text(text) { Space = SpaceProcessingModeValues.Preserve });
-        return new Paragraph(paragraphProps, run);
+            "inter" => "Calibri",
+            "roboto" => "Calibri",
+            "open-sans" or "opensans" => "Open Sans",
+            "lato" => "Lato",
+            "montserrat" => "Montserrat",
+            "merriweather" => "Merriweather",
+            "playfair-display" or "playfair" => "Playfair Display",
+            "pt-serif" or "ptserif" => "PT Serif",
+            "georgia" => "Georgia",
+            "calibri" => "Calibri",
+            _ => fontKey.Trim()
+        };
     }
 
-    private static void AppendPhotoParagraph(
-        MainDocumentPart mainPart,
-        Body body,
-        byte[] photoBytes,
-        string? contentType)
+    private static string DetectImageMimeType(byte[] bytes)
     {
-        var partType = ResolveImagePartType(contentType, photoBytes);
-        var imagePart = mainPart.AddImagePart(partType);
-
-        using (var stream = new MemoryStream(photoBytes))
-        {
-            imagePart.FeedData(stream);
-        }
-
-        var relationshipId = mainPart.GetIdOfPart(imagePart);
-
-        var (widthPx, heightPx) = TryGetImageDimensions(photoBytes, out var w, out var h)
-            ? (w, h)
-            : (120, 120);
-
-        const int maxWidthPx = 130;
-        if (widthPx > maxWidthPx)
-        {
-            heightPx = (int)Math.Round(heightPx * ((double)maxWidthPx / widthPx));
-            widthPx = maxWidthPx;
-        }
-
-        long widthEmus = Math.Max(1, widthPx) * 9525L;
-        long heightEmus = Math.Max(1, heightPx) * 9525L;
-
-        var element = new Drawing(
-            new DW.Inline(
-                new DW.Extent { Cx = widthEmus, Cy = heightEmus },
-                new DW.EffectExtent { LeftEdge = 0L, TopEdge = 0L, RightEdge = 0L, BottomEdge = 0L },
-                new DW.DocProperties { Id = 1U, Name = "ProfilePhoto" },
-                new DW.NonVisualGraphicFrameDrawingProperties(
-                    new A.GraphicFrameLocks { NoChangeAspect = true }),
-                new A.Graphic(
-                    new A.GraphicData(
-                        new PIC.Picture(
-                            new PIC.NonVisualPictureProperties(
-                                new PIC.NonVisualDrawingProperties { Id = 0U, Name = "photo" },
-                                new PIC.NonVisualPictureDrawingProperties()),
-                            new PIC.BlipFill(
-                                new A.Blip { Embed = relationshipId },
-                                new A.Stretch(new A.FillRectangle())),
-                            new PIC.ShapeProperties(
-                                new A.Transform2D(
-                                    new A.Offset { X = 0L, Y = 0L },
-                                    new A.Extents { Cx = widthEmus, Cy = heightEmus }),
-                                new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))
-                    { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
-            {
-                DistanceFromTop = 0U,
-                DistanceFromBottom = 0U,
-                DistanceFromLeft = 0U,
-                DistanceFromRight = 0U
-            });
-
-        body.AppendChild(new Paragraph(new Run(element)));
-    }
-
-    private static PartTypeInfo ResolveImagePartType(string? contentType, byte[] bytes)
-    {
-        if (!string.IsNullOrWhiteSpace(contentType))
-        {
-            if (contentType.Contains("png", StringComparison.OrdinalIgnoreCase))
-                return ImagePartType.Png;
-            if (contentType.Contains("webp", StringComparison.OrdinalIgnoreCase))
-                return new PartTypeInfo("image/webp", ".webp");
-            if (contentType.Contains("gif", StringComparison.OrdinalIgnoreCase))
-                return ImagePartType.Gif;
-            if (contentType.Contains("jpeg", StringComparison.OrdinalIgnoreCase) ||
-                contentType.Contains("jpg", StringComparison.OrdinalIgnoreCase))
-                return ImagePartType.Jpeg;
-        }
-
-        if (bytes.Length >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
-            return ImagePartType.Png;
-
-        return ImagePartType.Jpeg;
-    }
-
-    private static bool TryGetImageDimensions(byte[] bytes, out int width, out int height)
-    {
-        width = 0;
-        height = 0;
-
-        if (bytes.Length >= 24 &&
+        if (bytes.Length >= 8 &&
             bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
-        {
-            width = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4));
-            height = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
-            return width > 0 && height > 0;
-        }
+            return "image/png";
 
-        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8)
-        {
-            int i = 2;
-            while (i + 9 < bytes.Length)
-            {
-                if (bytes[i] != 0xFF)
-                {
-                    i++;
-                    continue;
-                }
+        if (bytes.Length >= 12 &&
+            bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+            bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
+            return "image/webp";
 
-                byte marker = bytes[i + 1];
-                if (marker == 0xC0 || marker == 0xC2)
-                {
-                    height = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(i + 5, 2));
-                    width = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(i + 7, 2));
-                    return width > 0 && height > 0;
-                }
-
-                if (marker == 0xD9 || marker == 0xDA)
-                    break;
-
-                int segmentLength = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(i + 2, 2));
-                if (segmentLength < 2)
-                    break;
-
-                i += 2 + segmentLength;
-            }
-        }
-
-        return false;
+        return "image/jpeg";
     }
-
-    private static List<string> ParseBlocksOrder(string? blocksOrderRaw)
-    {
-        if (string.IsNullOrWhiteSpace(blocksOrderRaw))
-            return [];
-
-        var trimmed = blocksOrderRaw.Trim();
-        if (trimmed.StartsWith('['))
-        {
-            try
-            {
-                return JsonSerializer.Deserialize<List<string>>(trimmed) ?? [];
-            }
-            catch (JsonException)
-            {
-                return [];
-            }
-        }
-
-        return trimmed
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
-    }
-
-    private static bool IsEmptyValue(JsonElement element)
-    {
-        return element.ValueKind switch
-        {
-            JsonValueKind.Null or JsonValueKind.Undefined => true,
-            JsonValueKind.String => string.IsNullOrWhiteSpace(element.GetString()),
-            JsonValueKind.Array => element.GetArrayLength() == 0,
-            JsonValueKind.Object => !element.EnumerateObject().Any(),
-            _ => false
-        };
-    }
-
-    private static string ResolveLanguage(string? language) =>
-        language?.Trim().ToLowerInvariant() switch
-        {
-            "en" => "en",
-            "pl" => "pl",
-            _ => "uk"
-        };
-
-    private static string LocalizeSectionTitle(string rawKey, string language) =>
-        (rawKey.Trim().ToLowerInvariant(), language) switch
-        {
-            ("personalinfo" or "personal" or "basics", "en") => "Personal Info",
-            ("personalinfo" or "personal" or "basics", "pl") => "Dane osobowe",
-            ("personalinfo" or "personal" or "basics", _) => "Особиста інформація",
-
-            ("summary" or "about" or "objective", "en") => "Summary",
-            ("summary" or "about" or "objective", "pl") => "Podsumowanie",
-            ("summary" or "about" or "objective", _) => "Про себе",
-
-            ("experience" or "workexperience" or "work", "en") => "Experience",
-            ("experience" or "workexperience" or "work", "pl") => "Doświadczenie",
-            ("experience" or "workexperience" or "work", _) => "Досвід роботи",
-
-            ("education", "en") => "Education",
-            ("education", "pl") => "Wykształcenie",
-            ("education", _) => "Освіта",
-
-            ("skills", "en") => "Skills",
-            ("skills", "pl") => "Umiejętności",
-            ("skills", _) => "Навички",
-
-            ("languages", "en") => "Languages",
-            ("languages", "pl") => "Języki",
-            ("languages", _) => "Мови",
-
-            ("projects", "en") => "Projects",
-            ("projects", "pl") => "Projekty",
-            ("projects", _) => "Проєкти",
-
-            ("certifications" or "courses", "en") => "Certifications",
-            ("certifications" or "courses", "pl") => "Certyfikaty",
-            ("certifications" or "courses", _) => "Сертифікати",
-
-            ("additionalinfo" or "additional", "en") => "Additional Information",
-            ("additionalinfo" or "additional", "pl") => "Dodatkowe informacje",
-            ("additionalinfo" or "additional", _) => "Додаткова інформація",
-
-            _ => rawKey
-        };
-
-    private static string SplitCamelCase(string input)
-    {
-        if (string.IsNullOrWhiteSpace(input))
-            return input;
-
-        var spaced = CamelCaseRegex().Replace(input.Replace('_', ' '), " $1").Trim();
-        return char.ToUpperInvariant(spaced[0]) + spaced[1..];
-    }
-
-    private static string ResolveFontFamily(string? fontFamily)
-        => string.IsNullOrWhiteSpace(fontFamily) ? "Calibri" : fontFamily.Trim();
-
-    private static string ResolveAccentColorHex(string? colorScheme)
-    {
-        if (string.IsNullOrWhiteSpace(colorScheme))
-            return "1F4E79";
-
-        var cleaned = colorScheme.Trim().TrimStart('#');
-        return cleaned.Length == 6 && cleaned.All(Uri.IsHexDigit)
-            ? cleaned.ToUpperInvariant()
-            : "1F4E79";
-    }
-
-    [GeneratedRegex("([A-Z])")]
-    private static partial Regex CamelCaseRegex();
 }
