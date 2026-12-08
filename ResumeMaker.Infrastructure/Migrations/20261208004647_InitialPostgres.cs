@@ -583,14 +583,14 @@ namespace ResumeMaker.Infrastructure.Migrations
                 table: "Payments",
                 column: "ExternalPaymentId",
                 unique: true,
-                filter: "[ExternalPaymentId] IS NOT NULL");
+                filter: "\"ExternalPaymentId\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Payments_StripePaymentIntentId",
                 table: "Payments",
                 column: "StripePaymentIntentId",
                 unique: true,
-                filter: "[StripePaymentIntentId] IS NOT NULL");
+                filter: "\"StripePaymentIntentId\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Payments_TariffPlanId",
@@ -640,7 +640,7 @@ namespace ResumeMaker.Infrastructure.Migrations
                 table: "Resumes",
                 column: "PublicSlug",
                 unique: true,
-                filter: "[PublicSlug] IS NOT NULL");
+                filter: "\"PublicSlug\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Resumes_TemplateId",
@@ -706,7 +706,7 @@ namespace ResumeMaker.Infrastructure.Migrations
                 table: "Users",
                 column: "Email",
                 unique: true,
-                filter: "[Email] IS NOT NULL");
+                filter: "\"Email\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Users_TelegramUserId",

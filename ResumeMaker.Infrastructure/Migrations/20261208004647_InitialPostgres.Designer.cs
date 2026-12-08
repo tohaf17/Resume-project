@@ -12,7 +12,7 @@ using ResumeMaker.Infrastructure.Persistence;
 namespace ResumeMaker.Infrastructure.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261207225017_InitialPostgres")]
+    [Migration("20261208004647_InitialPostgres")]
     partial class InitialPostgres
     {
         /// <inheritdoc />
@@ -337,11 +337,11 @@ namespace ResumeMaker.Infrastructure.Migrations
 
                     b.HasIndex("ExternalPaymentId")
                         .IsUnique()
-                        .HasFilter("[ExternalPaymentId] IS NOT NULL");
+                        .HasFilter("\"ExternalPaymentId\" IS NOT NULL");
 
                     b.HasIndex("StripePaymentIntentId")
                         .IsUnique()
-                        .HasFilter("[StripePaymentIntentId] IS NOT NULL");
+                        .HasFilter("\"StripePaymentIntentId\" IS NOT NULL");
 
                     b.HasIndex("TariffPlanId");
 
@@ -542,7 +542,7 @@ namespace ResumeMaker.Infrastructure.Migrations
 
                     b.HasIndex("PublicSlug")
                         .IsUnique()
-                        .HasFilter("[PublicSlug] IS NOT NULL");
+                        .HasFilter("\"PublicSlug\" IS NOT NULL");
 
                     b.HasIndex("TemplateId");
 
@@ -1080,7 +1080,7 @@ namespace ResumeMaker.Infrastructure.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique()
-                        .HasFilter("[Email] IS NOT NULL");
+                        .HasFilter("\"Email\" IS NOT NULL");
 
                     b.HasIndex("TelegramUserId")
                         .IsUnique();
