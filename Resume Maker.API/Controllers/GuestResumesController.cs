@@ -85,15 +85,19 @@ namespace Resume_Maker.Controllers
             return Ok(result.Data);
         }
 
-        [HttpGet("{id:guid}/export/pdf")]
+        [HttpPost("{id:guid}/export/pdf")]
         [EnableRateLimiting("guest-pdf")]
+        [RequestSizeLimit(5 * 1024 * 1024)]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-        public async Task<IActionResult> ExportPdf(Guid id, CancellationToken cancellationToken)
+        public async Task<IActionResult> ExportPdf(
+            Guid id,
+            [FromBody] ExportGuestPdfRequest? request,
+            CancellationToken cancellationToken)
         {
             if (!Guid.TryParse(Request.Cookies[GuestSessionCookieName], out var sessionId) || sessionId == Guid.Empty)
                 return Unauthorized();
 
-            var result = await _guestResumeService.ExportPdfAsync(id, sessionId, cancellationToken);
+            var result = await _guestResumeService.ExportPdfAsync(id, sessionId, request, cancellationToken);
             if (result.IsSuccess)
                 return File(result.Data!, "application/pdf", "resume.pdf");
 

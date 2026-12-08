@@ -707,10 +707,10 @@ public sealed class ResumeService(
     }
 
     public async Task<ResumeDetailsResponse?> UpdateColorAsync(
-        Guid userId,
-        Guid resumeId,
-        UpdateResumeColorRequest request,
-        CancellationToken cancellationToken = default)
+    Guid userId,
+    Guid resumeId,
+    UpdateResumeColorRequest request,
+    CancellationToken cancellationToken = default)
     {
         if (request is null)
         {
@@ -725,8 +725,6 @@ public sealed class ResumeService(
             return null;
         }
 
-        await EnsureCustomizationAccessAsync(userId, cancellationToken);
-
         var schemaJson = await dbContext.ResumeTemplates
             .AsNoTracking()
             .Where(t => t.Id == resume.TemplateId)
@@ -736,6 +734,11 @@ public sealed class ResumeService(
         var normalizedColor = ResumeCustomizationValidator.ValidateAndNormalizeColor(
             request.ColorScheme,
             schemaJson);
+
+        if (ResumeCustomizationValidator.IsPremiumColor(normalizedColor))
+        {
+            await EnsureCustomizationAccessAsync(userId, cancellationToken);
+        }
 
         resume.ColorScheme = normalizedColor;
         resume.UpdatedAt = DateTime.UtcNow;
@@ -764,8 +767,6 @@ public sealed class ResumeService(
             return null;
         }
 
-        await EnsureCustomizationAccessAsync(userId, cancellationToken);
-
         var schemaJson = await dbContext.ResumeTemplates
             .AsNoTracking()
             .Where(t => t.Id == resume.TemplateId)
@@ -776,6 +777,11 @@ public sealed class ResumeService(
             request.FontFamily,
             schemaJson);
 
+        if (ResumeCustomizationValidator.IsPremiumFont(normalizedFont))
+        {
+            await EnsureCustomizationAccessAsync(userId, cancellationToken);
+        }
+
         resume.FontFamily = normalizedFont;
         resume.UpdatedAt = DateTime.UtcNow;
 
@@ -785,10 +791,10 @@ public sealed class ResumeService(
     }
 
     public async Task<ResumeDetailsResponse?> UpdateBlocksOrderAsync(
-        Guid userId,
-        Guid resumeId,
-        UpdateResumeBlocksOrderRequest request,
-        CancellationToken cancellationToken = default)
+    Guid userId,
+    Guid resumeId,
+    UpdateResumeBlocksOrderRequest request,
+    CancellationToken cancellationToken = default)
     {
         if (request is null)
         {
@@ -802,8 +808,6 @@ public sealed class ResumeService(
         {
             return null;
         }
-
-        await EnsureCustomizationAccessAsync(userId, cancellationToken);
 
         var schemaJson = await dbContext.ResumeTemplates
             .AsNoTracking()

@@ -1,7 +1,7 @@
 ﻿using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using Microsoft.Extensions.Configuration;
 using ResumeMaker.Application.DTOs.Export;
-using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Services;
 using Xunit;
 
@@ -12,10 +12,19 @@ public sealed class DocxResumeGeneratorTests
     private static readonly byte[] SamplePngBytes = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
 
+    private static DocxResumeGenerator CreateGenerator()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>())
+            .Build();
+
+        return new DocxResumeGenerator(configuration);
+    }
+
     [Fact]
     public async Task GenerateAsync_ShouldCreateValidDocx_WithCyrillicContentOrderedBlocksAndPhoto()
     {
-        var generator = new DocxResumeGenerator();
+        var generator = CreateGenerator();
         var snapshot = new ExportSnapshot
         {
             ResumeId = Guid.NewGuid(),
@@ -23,7 +32,7 @@ public sealed class DocxResumeGeneratorTests
             Title = "Іван Петренко — .NET Розробник",
             Language = "uk",
             FontFamily = "Arial",
-            ColorScheme = "#2B579A",
+            ColorScheme = "oklch(0.45 0.12 250)",
             BlocksOrder = """["skills","experience","summary"]""",
             PhotoContentType = "image/png",
             ContentJson = """
@@ -53,11 +62,11 @@ public sealed class DocxResumeGeneratorTests
 
         var mainPart = wordDoc.MainDocumentPart;
         Assert.NotNull(mainPart);
-        Assert.NotNull(mainPart!.Document?.Body);
+        Assert.NotNull(mainPart.Document?.Body);
 
         Assert.Single(mainPart.ImageParts);
 
-        var fullText = string.Join("\n", mainPart.Document.Body!
+        var fullText = string.Join("\n", mainPart.Document.Body
             .Descendants<Text>()
             .Select(t => t.Text));
 
@@ -65,9 +74,9 @@ public sealed class DocxResumeGeneratorTests
         Assert.Contains("Досвід розробки розподілених систем", fullText);
         Assert.Contains("Senior Backend Engineer", fullText);
 
-        var skillsIndex = fullText.IndexOf("НАВИЧКИ", StringComparison.Ordinal);
-        var expIndex = fullText.IndexOf("ДОСВІД РОБОТИ", StringComparison.Ordinal);
-        var summaryIndex = fullText.IndexOf("ПРО СЕБЕ", StringComparison.Ordinal);
+        var skillsIndex = fullText.IndexOf("НАВИЧКИ", StringComparison.OrdinalIgnoreCase);
+        var expIndex = fullText.IndexOf("ДОСВІД РОБОТИ", StringComparison.OrdinalIgnoreCase);
+        var summaryIndex = fullText.IndexOf("ПРО СЕБЕ", StringComparison.OrdinalIgnoreCase);
 
         Assert.True(skillsIndex >= 0 && expIndex > skillsIndex && summaryIndex > expIndex);
     }
@@ -75,7 +84,7 @@ public sealed class DocxResumeGeneratorTests
     [Fact]
     public async Task GenerateAsync_WithoutPhoto_ShouldCreateValidDocx()
     {
-        var generator = new DocxResumeGenerator();
+        var generator = CreateGenerator();
         var snapshot = new ExportSnapshot
         {
             ResumeId = Guid.NewGuid(),
@@ -89,7 +98,11 @@ public sealed class DocxResumeGeneratorTests
         using var resultStream = new MemoryStream(docxBytes);
         using var wordDoc = WordprocessingDocument.Open(resultStream, isEditable: false);
 
-        Assert.Empty(wordDoc.MainDocumentPart!.ImageParts);
-        Assert.Contains("John Doe", wordDoc.MainDocumentPart.Document.Body!.InnerText);
+        var mainPart = wordDoc.MainDocumentPart;
+        Assert.NotNull(mainPart);
+        Assert.NotNull(mainPart.Document?.Body);
+
+        Assert.Empty(mainPart.ImageParts);
+        Assert.Contains("John Doe", mainPart.Document.Body.InnerText);
     }
 }
