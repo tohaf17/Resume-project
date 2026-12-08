@@ -240,6 +240,39 @@ jobs:
                       has_tg = True
                       break
 
+          # Ніколи не передаємо той самий ключ одночасно в env_map і secrets_map
+          for sec_key in list(secrets_map.keys()):
+              env_map.pop(sec_key, None)
+
+          # Якщо на живому сервісі якийсь ключ із secrets_map зараз має plain-value, прибираємо конфлікт типу
+          curr_raw = run_cmd([
+              "gcloud", "run", "services", "describe", service,
+              f"--region={region}",
+              f"--project={project}",
+              "--format=json",
+          ])
+          plain_conflicts = []
+          if curr_raw:
+              try:
+                  curr_svc = json.loads(curr_raw)
+                  curr_envs = (((curr_svc.get("spec") or {}).get("template") or {}).get("spec") or {}).get("containers", [{}])[0].get("env") or []
+                  for entry in curr_envs:
+                      ename = entry.get("name", "")
+                      if ename in secrets_map and "value" in entry and not (entry.get("valueFrom") or {}).get("secretKeyRef"):
+                          plain_conflicts.append(ename)
+              except Exception:
+                  pass
+
+          if plain_conflicts:
+              print("Removing plain-env type conflicts before binding secrets:", ", ".join(plain_conflicts), flush=True)
+              subprocess.run([
+                  "gcloud", "run", "services", "update", service,
+                  f"--region={region}",
+                  f"--project={project}",
+                  f"--remove-env-vars={','.join(plain_conflicts)}",
+                  "--quiet",
+              ], check=False)
+
           print("Secret keys bound:", ", ".join(sorted(secrets_map.keys())), flush=True)
           print("Env keys bound:", ", ".join(sorted(env_map.keys())), flush=True)
 

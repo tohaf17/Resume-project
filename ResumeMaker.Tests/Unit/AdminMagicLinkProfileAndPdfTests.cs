@@ -523,4 +523,22 @@ public sealed class AdminMagicLinkProfileAndPdfTests
             .Build();
         Assert.Equal("456:test-sec-token", TelegramBotWorker.ResolveBotToken(emptyOpts, cfgSection));
     }
+
+    [Fact]
+    public async Task TelegramBotWorker_WhenHelpCommand_RepliesWithAvailableCommands()
+    {
+        var sender = new Mock<ITelegramMessageSender>();
+        var worker = new TelegramBotWorker(
+            Options.Create(new TelegramBotOptions { Username = "bot", Token = string.Empty }),
+            Mock.Of<IServiceScopeFactory>(),
+            NullLogger<TelegramBotWorker>.Instance,
+            sender.Object);
+
+        await worker.HandleMessageAsync(777L, "/help@resume_maker_assistant_bot", "ivan");
+
+        sender.Verify(s => s.SendMessageAsync(
+            777L,
+            It.Is<string>(m => m.Contains("/admin", StringComparison.Ordinal) && m.Contains("/start", StringComparison.Ordinal)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

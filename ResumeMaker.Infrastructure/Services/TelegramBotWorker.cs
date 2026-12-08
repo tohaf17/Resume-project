@@ -90,7 +90,8 @@ public class TelegramBotWorker : BackgroundService
             await _botClient.SetMyCommands(
                 [
                     new BotCommand { Command = "start", Description = "Отримати код входу" },
-                    new BotCommand { Command = "admin", Description = "Вхід адміністратора за кодом" }
+                    new BotCommand { Command = "admin", Description = "Вхід адміністратора за кодом" },
+                    new BotCommand { Command = "help", Description = "Список команд бота" }
                 ],
                 cancellationToken: stoppingToken);
         }
@@ -192,6 +193,15 @@ public class TelegramBotWorker : BackgroundService
             return;
 
         var trimmed = NormalizeCommandText(text);
+
+        if (trimmed.Equals("/help", StringComparison.OrdinalIgnoreCase))
+        {
+            await sendAsync(
+                chatId,
+                "Команди Resume Maker Assistant:\n/start — вхід на сайт (перейдіть за посиланням із форми входу)\n/admin <пароль> — одноразове посилання для входу адміністратора",
+                ct);
+            return;
+        }
 
         if (trimmed.Equals("/admin", StringComparison.OrdinalIgnoreCase))
         {
