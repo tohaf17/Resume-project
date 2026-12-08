@@ -36,6 +36,7 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<IntegrationConfig> IntegrationConfigs => Set<IntegrationConfig>();
         public DbSet<IntegrationToken> IntegrationTokens => Set<IntegrationToken>();
         public DbSet<OAuthState> OAuthStates => Set<OAuthState>();
+        public DbSet<AdminMagicLink> AdminMagicLinks => Set<AdminMagicLink>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

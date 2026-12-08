@@ -1,15 +1,21 @@
-﻿using ResumeMaker.Application.DTOs.Request;
+using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.DTOs.Responses;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
-namespace ResumeMaker.Application.Interfaces.Services
+namespace ResumeMaker.Application.Interfaces.Services;
+
+public interface IAdminAuthService
 {
-    public interface IAdminAuthService
-    {
-        Task<(AdminLoginResponse? Response, string? Error)> LoginAsync(
-            AdminLoginRequest request,
-            CancellationToken token = default);
-    }
+    Task<(AdminLoginResponse? Response, string? Error)> LoginAsync(
+        AdminLoginRequest request,
+        CancellationToken token = default);
+
+    Task<(string? LoginUrl, string? Token, string? Error)> IssueTelegramMagicLinkAsync(
+        string? accessPhrase,
+        long chatId,
+        string? telegramUsername,
+        CancellationToken cancellationToken = default);
+
+    Task<(AdminLoginResponse? Response, string? Error)> RedeemMagicLinkAsync(
+        string? magicToken,
+        CancellationToken cancellationToken = default);
 }

@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using ResumeMaker.Application.DTOs;
 using ResumeMaker.Application.DTOs.Request;
@@ -192,7 +192,14 @@ namespace ResumeMaker.Infrastructure.Services
                 AccessToken: accessToken,
                 RefreshToken: rawRefreshToken,
                 IsNewUser: isNewUser,
-                User: new UserDto(user.Id, user.TelegramUsername, user.Role.ToString()));
+                User: new UserDto(
+                    user.Id,
+                    user.TelegramUsername,
+                    user.Role.ToString(),
+                    user.FirstName,
+                    user.LastName,
+                    user.PhoneNumber,
+                    user.Email));
 
             return (response, null);
         }

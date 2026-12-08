@@ -3,7 +3,9 @@ export interface UserDto {
     email?: string | null;
     firstName?: string | null;
     lastName?: string | null;
+    phoneNumber?: string | null;
     username?: string | null;
+    telegramUsername?: string | null;
     telegramId?: number | null;
     role?: string;
     tariffPlan?: string | null;
@@ -63,6 +65,16 @@ export interface LogoutRequest {
 export interface AdminLoginRequest {
     email: string;
     password: string;
+}
+
+export interface AdminMagicLoginRequest {
+    token: string;
+}
+
+export interface UpdateAccountProfileRequest {
+    firstName?: string | null;
+    lastName?: string | null;
+    phoneNumber?: string | null;
 }
 
 export interface AdminLoginResponse {

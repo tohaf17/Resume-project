@@ -27,6 +27,8 @@ builder.Services.Configure<StripeOptions>(
     builder.Configuration.GetSection(StripeOptions.SectionName));
 builder.Services.Configure<OAuthIntegrationsOptions>(
     builder.Configuration.GetSection(OAuthIntegrationsOptions.SectionName));
+builder.Services.Configure<AdminAccessOptions>(
+    builder.Configuration.GetSection(AdminAccessOptions.SectionName));
 
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
           ?? throw new InvalidOperationException("Jwt section is missing");

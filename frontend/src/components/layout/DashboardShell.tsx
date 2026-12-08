@@ -79,6 +79,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     const displayName =
         [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
         user?.username ||
+        user?.telegramUsername ||
         user?.email ||
         'Користувач';
 

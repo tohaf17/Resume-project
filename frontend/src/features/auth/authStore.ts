@@ -19,6 +19,7 @@ interface AuthState {
         role: AuthRole;
     }) => void;
     updateTokens: (accessToken: string, refreshToken: string) => void;
+    updateUser: (user: UserDto | AdminUserDto) => void;
     clearSession: () => void;
     hydrateFromSessionStorage: () => void;
 }
@@ -55,6 +56,13 @@ export const useAuthStore = create<AuthState>((set) => ({
             sessionStorage.setItem(REFRESH_STORAGE_KEY, refreshToken);
         }
         set({ accessToken, refreshToken });
+    },
+
+    updateUser: (user) => {
+        if (typeof window !== 'undefined') {
+            sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+        }
+        set({ user });
     },
 
     clearSession: () => {

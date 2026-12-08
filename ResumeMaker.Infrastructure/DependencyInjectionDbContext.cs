@@ -63,6 +63,7 @@ namespace ResumeMaker.Infrastructure
             });
             services.AddScoped<IOAuthIntegrationService, OAuthIntegrationService>();
             services.AddScoped<ILinkedInImportService, LinkedInImportService>();
+            services.AddScoped<IAccountProfileService, AccountProfileService>();
             return services;
         }
     }
