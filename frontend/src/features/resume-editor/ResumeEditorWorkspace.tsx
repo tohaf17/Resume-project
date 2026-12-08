@@ -173,7 +173,10 @@ export function ResumeEditorWorkspace({
         }
         try {
             const updated = await resumeEditorApi.updateColor(state.resumeId, colorScheme);
-            state.setSaveStatus('Saved', { expectedUpdatedAt: updated.updatedAt });
+            state.setSaveStatus('Saved', {
+                expectedUpdatedAt: updated.updatedAt,
+                markCleanIfRevision: useResumeEditorStore.getState().revision,
+            });
         } catch (err) {
             state.setColorScheme(previousColor);
             if (err instanceof ApiError && err.status === 403) {
@@ -207,7 +210,10 @@ export function ResumeEditorWorkspace({
         }
         try {
             const updated = await resumeEditorApi.updateFont(state.resumeId, fontFamily);
-            state.setSaveStatus('Saved', { expectedUpdatedAt: updated.updatedAt });
+            state.setSaveStatus('Saved', {
+                expectedUpdatedAt: updated.updatedAt,
+                markCleanIfRevision: useResumeEditorStore.getState().revision,
+            });
         } catch (err) {
             state.setFontFamily(previousFont);
             if (err instanceof ApiError && err.status === 403) {
@@ -230,7 +236,10 @@ export function ResumeEditorWorkspace({
         }
         try {
             const updated = await resumeEditorApi.updateLanguage(state.resumeId, lang);
-            state.setSaveStatus('Saved', { expectedUpdatedAt: updated.updatedAt });
+            state.setSaveStatus('Saved', {
+                expectedUpdatedAt: updated.updatedAt,
+                markCleanIfRevision: useResumeEditorStore.getState().revision,
+            });
         } catch {
             pushToast({ variant: 'error', title: 'Не вдалося оновити мову резюме' });
         }
@@ -245,7 +254,10 @@ export function ResumeEditorWorkspace({
         }
         try {
             const updated = await resumeEditorApi.updateBlocksOrder(state.resumeId, nextOrder);
-            state.setSaveStatus('Saved', { expectedUpdatedAt: updated.updatedAt });
+            state.setSaveStatus('Saved', {
+                expectedUpdatedAt: updated.updatedAt,
+                markCleanIfRevision: useResumeEditorStore.getState().revision,
+            });
         } catch {
             // не блокуємо UI при збої
         }

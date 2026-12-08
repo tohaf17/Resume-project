@@ -185,6 +185,7 @@ namespace ResumeMaker.Infrastructure.Services
 
                 var snapshot = new ExportSnapshot
                 {
+                    TemplateId = draft.TemplateId,
                     Title = "Резюме",
                     ContentJson = draft.ContentJson,
                     ColorScheme = request?.ColorScheme,

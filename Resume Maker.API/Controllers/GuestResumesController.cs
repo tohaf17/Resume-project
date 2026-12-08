@@ -50,6 +50,7 @@ namespace Resume_Maker.Controllers
                 HttpOnly = true,
                 Secure = Request.IsHttps,
                 SameSite = SameSiteMode.Lax,
+                Path = "/",
                 Expires = response.ExpiresAt
             });
 

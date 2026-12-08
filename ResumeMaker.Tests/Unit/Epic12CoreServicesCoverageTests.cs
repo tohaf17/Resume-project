@@ -303,4 +303,53 @@ public sealed class Epic12CoreServicesCoverageTests
         Assert.Equal(GuestResumeErrorType.Gone, (await service.ExportPdfAsync(draft.Id, sessionId)).ErrorType);
         Assert.Equal(GuestResumeErrorType.Gone, (await service.UpdateDraftAsync(draft.Id, sessionId, new UpdateGuestResumeRequest { Content = new GuestResumeContentDto { PersonalInfo = new GuestPersonalInfoDto { FullName = "X" } } })).ErrorType);
     }
+
+    [Fact]
+    public async Task GuestResumeService_ExportUsesDraftTemplateAndRequestedCustomization()
+    {
+        using var db = TestDb.CreateInMemory();
+        var templateId = Guid.NewGuid();
+        db.ResumeTemplates.Add(new ResumeTemplate
+        {
+            Id = templateId,
+            Name = "Modern",
+            Slug = "modern-guest",
+            Description = "d",
+            Category = "IT",
+            PreviewImageUrl = "/",
+            StructureSchemaJson = "{}",
+            RendererKey = "modern-two-column-v1",
+            IsActive = true,
+            IsPublished = true
+        });
+        await db.SaveChangesAsync();
+
+        ExportSnapshot? captured = null;
+        var generator = new Mock<IResumeDocumentGenerator>();
+        generator.SetupGet(g => g.Format).Returns(ExportFormat.Pdf);
+        generator
+            .Setup(g => g.GenerateAsync(It.IsAny<ExportSnapshot>(), It.IsAny<Stream?>(), It.IsAny<CancellationToken>()))
+            .Callback<ExportSnapshot, Stream?, CancellationToken>((snapshot, _, _) => captured = snapshot)
+            .ReturnsAsync("%PDF-test"u8.ToArray());
+
+        var service = new GuestResumeService(db, [generator.Object], NullLogger<GuestResumeService>.Instance);
+        var created = await service.CreateDraftAsync(new CreateGuestResumeRequest { TemplateId = templateId }, null);
+        var (draft, sessionId) = created.Data;
+
+        var result = await service.ExportPdfAsync(draft.Id, sessionId, new ExportGuestPdfRequest
+        {
+            ColorScheme = "emerald",
+            FontFamily = "Georgia",
+            Language = "en",
+            BlocksOrder = ["experience"]
+        });
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(captured);
+        Assert.Equal(templateId, captured!.TemplateId);
+        Assert.Equal("emerald", captured.ColorScheme);
+        Assert.Equal("Georgia", captured.FontFamily);
+        Assert.Equal("en", captured.Language);
+        Assert.Contains("experience", captured.BlocksOrder, StringComparison.Ordinal);
+    }
 }

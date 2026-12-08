@@ -173,6 +173,7 @@ jobs:
           image: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
           flags: >-
             --allow-unauthenticated --port=8080 --min=0 --max=1
+            --service-account=${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
             --update-env-vars=BACKEND_URL=${{ steps.backend-url.outputs.url }}
       - name: Sync frontend URL to backend when configured
         if: vars.GCP_FRONTEND_SERVICE != ''
