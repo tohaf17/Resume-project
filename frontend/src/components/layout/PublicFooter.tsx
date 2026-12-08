@@ -29,6 +29,9 @@ export function PublicFooter() {
                         <Link href="/blog" className="hover:text-text">
                             Блог
                         </Link>
+                        <Link href="/admin/login" className="hover:text-text">
+                            Адмін-вхід
+                        </Link>
                     </nav>
                 </div>
 

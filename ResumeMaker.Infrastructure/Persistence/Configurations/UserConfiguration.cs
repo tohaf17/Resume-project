@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using ResumeMaker.Domain.Entities;
 using System;
@@ -25,12 +25,20 @@ namespace ResumeMaker.Infrastructure.Persistence.Configurations
                 .HasMaxLength(64)
                 .IsRequired(false);
 
+            builder.Property(u => u.FirstName)
+                .HasMaxLength(100)
+                .IsRequired(false);
+
+            builder.Property(u => u.LastName)
+                .HasMaxLength(100)
+                .IsRequired(false);
+
             builder.Property(u => u.PhoneNumber)
-                .HasMaxLength(20)
+                .HasMaxLength(32)
                 .IsRequired(false);
 
             builder.Property(u => u.Role)
-                .HasConversion<string>() 
+                .HasConversion<string>()
                 .HasMaxLength(32)
                 .IsRequired();
 

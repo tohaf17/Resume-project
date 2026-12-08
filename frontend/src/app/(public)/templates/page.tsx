@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { TemplateCatalog } from '@/features/public/TemplateCatalog';
 import { publicServerApi } from '@/lib/api/publicApi';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: 'Каталог шаблонів резюме — Resume Builder',

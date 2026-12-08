@@ -36,7 +36,7 @@ namespace ResumeMaker.Tests.Integration
 
             _context = new AppDbContext(dbOptions);
             _context.Database.EnsureCreated();
-            
+
             _telegramAuthRepository = new TelegramAuthRepository(_context);
             _userRepository = new UserRepository(_context);
 

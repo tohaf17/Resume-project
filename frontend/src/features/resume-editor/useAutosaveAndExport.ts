@@ -227,7 +227,23 @@ export function useAutosaveAndExport() {
                 if (normalized === 'completed' || normalized === 'succeeded') {
                     const finalUrl = resolveBackendAssetUrl(statusRes.downloadUrl);
                     if (finalUrl) {
-                        window.open(finalUrl, '_blank', 'noopener,noreferrer');
+                        try {
+                            const fileResponse = await fetch(finalUrl, { credentials: 'include' });
+                            if (!fileResponse.ok) {
+                                throw new Error(`Помилка завантаження файлу (${fileResponse.status})`);
+                            }
+                            const blob = await fileResponse.blob();
+                            const objectUrl = URL.createObjectURL(blob);
+                            const link = document.createElement('a');
+                            link.href = objectUrl;
+                            link.download = `${state.title || 'resume'}.${format}`;
+                            document.body.appendChild(link);
+                            link.click();
+                            link.remove();
+                            window.setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
+                        } catch {
+                            window.location.assign(finalUrl);
+                        }
                     }
                     return finalUrl;
                 }

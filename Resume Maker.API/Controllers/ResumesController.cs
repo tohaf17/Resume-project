@@ -400,6 +400,12 @@ public sealed class ResumesController(IGuestResumeService guestResumes, IResumeS
         if (blob is null)
             return NotFound();
 
+        if (blob.Value.ContentType is "application/pdf" or "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+            key.StartsWith("exports/", StringComparison.OrdinalIgnoreCase))
+        {
+            return File(blob.Value.Content, blob.Value.ContentType, Path.GetFileName(key));
+        }
+
         return File(blob.Value.Content, blob.Value.ContentType);
     }
 

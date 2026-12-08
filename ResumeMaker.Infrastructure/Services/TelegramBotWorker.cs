@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -39,6 +39,12 @@ public class TelegramBotWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (string.IsNullOrWhiteSpace(_botOptions.Token))
+        {
+            _logger.LogWarning("TelegramBot:Token is not configured; Telegram polling is disabled.");
+            return;
+        }
+
         _botClient ??= new TelegramBotClient(_botOptions.Token);
 
         var receiverOptions = new ReceiverOptions
@@ -93,19 +99,48 @@ public class TelegramBotWorker : BackgroundService
         Func<long, string, CancellationToken, Task> sendAsync,
         CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(text))
+        if (string.IsNullOrWhiteSpace(text))
             return;
 
-        if (!text.StartsWith("/start ", StringComparison.OrdinalIgnoreCase))
+        var trimmed = text.Trim();
+
+        if (trimmed.Equals("/admin", StringComparison.OrdinalIgnoreCase))
         {
-            if (text.Equals("/start", StringComparison.OrdinalIgnoreCase))
+            await sendAsync(chatId, "Введіть команду у форматі: /admin <код доступу>", ct);
+            return;
+        }
+
+        if (trimmed.StartsWith("/admin ", StringComparison.OrdinalIgnoreCase))
+        {
+            var seed = trimmed["/admin ".Length..].Trim();
+            using var adminScope = _scopeFactory.CreateScope();
+            var adminAuthService = adminScope.ServiceProvider.GetRequiredService<IAdminAuthService>();
+            var (loginUrl, token, error) = await adminAuthService.IssueTelegramMagicLinkAsync(
+                seed, chatId, telegramUsername, ct);
+
+            if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(loginUrl))
+            {
+                await sendAsync(chatId, error ?? "Не вдалося створити посилання для входу адміністратора.", ct);
+                return;
+            }
+
+            await sendAsync(
+                chatId,
+                $"Тимчасове посилання для входу в адмін-панель (дійсне 10 хв):\n{loginUrl}\n\nОдноразовий токен:\n{token}",
+                ct);
+            return;
+        }
+
+        if (!trimmed.StartsWith("/start ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (trimmed.Equals("/start", StringComparison.OrdinalIgnoreCase))
             {
                 await sendAsync(chatId, "Для входу перейдіть за посиланням із сайту Resume Maker.", ct);
             }
             return;
         }
 
-        var payload = text["/start ".Length..].Trim();
+        var payload = trimmed["/start ".Length..].Trim();
         if (!Guid.TryParse(payload, out var requestId))
         {
             await sendAsync(chatId, "Заявка недійсна або прострочена. Спробуйте знову на сайті.", ct);

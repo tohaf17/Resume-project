@@ -7,7 +7,7 @@ namespace ResumeMaker.Application.Interfaces.Repositories
 {
     public interface ITelegramAuthRepository
     {
-        Task AddAsync(TelegramAuthRequest request,CancellationToken token=default!);
+        Task AddAsync(TelegramAuthRequest request, CancellationToken token = default!);
         Task SaveChangesAsync(CancellationToken token = default!);
         Task<TelegramAuthRequest?> GetByIdAsync(Guid id, CancellationToken token = default);
 

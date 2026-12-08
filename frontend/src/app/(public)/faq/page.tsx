@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { StaticPageArticle } from '@/features/public/StaticPageArticle';
 import { publicServerApi } from '@/lib/api/publicApi';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: 'Часті запитання (FAQ) — Resume Builder',

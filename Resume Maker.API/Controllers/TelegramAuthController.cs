@@ -19,15 +19,15 @@ namespace Resume_Maker.Controllers
 
         [HttpPost("telegram/init")]
         [EnableRateLimiting("ip-limit")]
-        public async Task<IActionResult> Init(CancellationToken token=default)
+        public async Task<IActionResult> Init(CancellationToken token = default)
         {
             var result = await _telegramAuthService.InitAsync(token);
-            
-                return Ok(result);
-            
+
+            return Ok(result);
+
         }
         [HttpGet("telegram/{requestId:guid}/status")]
-        public async Task<IActionResult> GetStatus(Guid requestId,CancellationToken token=default)
+        public async Task<IActionResult> GetStatus(Guid requestId, CancellationToken token = default)
         {
             var result = await _telegramAuthService.GetStatusAsync(requestId, token);
             if (result is null)
@@ -38,7 +38,7 @@ namespace Resume_Maker.Controllers
         }
         [HttpPost("telegram/verify")]
         [EnableRateLimiting("telegram-verify")]
-        public async Task<IActionResult> VerifyAuth([FromBody] VerifyTelegramAuthRequest request,CancellationToken token=default!)
+        public async Task<IActionResult> VerifyAuth([FromBody] VerifyTelegramAuthRequest request, CancellationToken token = default!)
         {
             var (response, error) = await _telegramAuthService.VerifyAuthAsync(request, token);
             if (error != null)
@@ -49,7 +49,7 @@ namespace Resume_Maker.Controllers
         [HttpPost("refresh")]
         public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request, CancellationToken token = default!)
         {
-            var (response,error) = await _telegramAuthService.RefreshTokenAsync(request, token);
+            var (response, error) = await _telegramAuthService.RefreshTokenAsync(request, token);
             if (response is null)
                 return Unauthorized(new { message = error });
 
@@ -64,8 +64,8 @@ namespace Resume_Maker.Controllers
                 return Unauthorized();
 
             var success = await _telegramAuthService.LogoutAsync(userId, request.RefreshToken, token);
-            if (!success) 
-            { 
+            if (!success)
+            {
                 return BadRequest(new { message = "Недійсний або вже відкликаний refresh token." });
             }
             return Ok(new { message = "Вихід виконано успішно." });

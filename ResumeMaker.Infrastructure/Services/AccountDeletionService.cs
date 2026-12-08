@@ -1,10 +1,10 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Application.DTOs.Request;
 using ResumeMaker.Application.DTOs.Responses;
 using ResumeMaker.Application.Interfaces.Services;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Domain.Enums;
-using ResumeMaker.Infrastructure.Persistence; 
+using ResumeMaker.Infrastructure.Persistence;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -81,6 +81,18 @@ namespace ResumeMaker.Infrastructure.Services
             foreach (var token in activeTokens)
             {
                 token.RevokedAt = utcNow;
+            }
+
+            // Негайно відкликаємо OAuth-токени інтеграцій користувача
+            var activeOAuthTokens = await _dbContext.IntegrationTokens
+                .Where(t => t.UserId == userId && t.RevokedAt == null)
+                .ToListAsync(cancellationToken);
+
+            foreach (var oauthToken in activeOAuthTokens)
+            {
+                oauthToken.RevokedAt = utcNow;
+                oauthToken.Status = "Revoked";
+                oauthToken.ConcurrencyToken = Guid.NewGuid();
             }
 
             // Створюємо заявку на фонове видалення

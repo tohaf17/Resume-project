@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ResumeMaker.Application.Interfaces.Services;
@@ -53,6 +53,53 @@ public sealed class ResumeExportController(IResumeExportService exportService) :
             return NotFound(new { message = "Резюме не знайдено." });
 
         return Accepted(result);
+    }
+
+    [HttpPost("google-drive")]
+    public async Task<IActionResult> ExportGoogleDrive(
+        Guid id,
+        [FromBody] ResumeMaker.Application.DTOs.Integrations.GoogleDriveExportRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUserId(out var userId))
+            return Unauthorized();
+
+        var idempotencyKey = Request.Headers["Idempotency-Key"].ToString();
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+            return BadRequest(new { code = "IDEMPOTENCY_KEY_REQUIRED", message = "Заголовок Idempotency-Key є обов'язковим." });
+
+        ExportFormat format;
+        switch (request?.Format?.Trim().ToLowerInvariant())
+        {
+            case "pdf": format = ExportFormat.Pdf; break;
+            case "docx": format = ExportFormat.Docx; break;
+            default:
+                return BadRequest(new { code = "INVALID_FORMAT", message = "format має бути 'pdf' або 'docx'." });
+        }
+
+        try
+        {
+            var result = await exportService.EnqueueGoogleDriveExportAsync(userId, id, format, idempotencyKey, cancellationToken);
+            if (result is null)
+                return NotFound(new { message = "Резюме не знайдено." });
+            return Accepted(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { code = "IDEMPOTENCY_KEY_REQUIRED", message = ex.Message });
+        }
+        catch (FeatureNotAvailableException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "FEATURE_NOT_AVAILABLE", feature = ex.FeatureCode });
+        }
+        catch (IntegrationConflictException ex)
+        {
+            return Conflict(new { code = ex.ErrorCode, message = ex.Message });
+        }
+        catch (IntegrationUnavailableException ex)
+        {
+            return StatusCode(ex.StatusCode, new { code = ex.ErrorCode, message = ex.Message });
+        }
     }
 
     private bool TryGetUserId(out Guid userId)

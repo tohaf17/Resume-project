@@ -23,7 +23,11 @@ export function resolveBackendAssetUrl(rawUrl: string | null | undefined): strin
     ) {
         return rawUrl;
     }
-    return `${API_BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+    const normalized = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
+    if (normalized.startsWith('/api/')) {
+        return normalized;
+    }
+    return `${API_BASE_URL}${normalized}`;
 }
 
 function toGuestPayload(content: ResumeContent) {

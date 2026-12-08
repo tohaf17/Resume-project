@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -7,6 +8,7 @@ namespace ResumeMaker.Infrastructure.Persistence;
 /// Creates the EF Core context for migrations without bootstrapping the API host.
 /// This keeps design-time migrations independent from JWT, Stripe and Telegram settings.
 /// </summary>
+[ExcludeFromCodeCoverage]
 public sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
 {
     public AppDbContext CreateDbContext(string[] args)

@@ -14,6 +14,8 @@ import type {
     SubscriptionResponse,
     TariffPlanResponse,
     TemplateSummaryResponse,
+    UpdateAccountProfileRequest,
+    UserDto,
 } from './types';
 
 export const dashboardApi = {
@@ -100,6 +102,20 @@ export const dashboardApi = {
         }),
 
     // === Account & Deletion ===
+    getProfile: () =>
+        apiFetch<UserDto>('/api/account/profile', {
+            method: 'GET',
+            auth: true,
+            cache: 'no-store',
+        }),
+
+    updateProfile: (payload: UpdateAccountProfileRequest) =>
+        apiFetch<UserDto>('/api/account/profile', {
+            method: 'PUT',
+            auth: true,
+            body: JSON.stringify(payload),
+        }),
+
     deleteAccount: (payload: DeleteAccountRequest) =>
         apiFetch<AccountDeletionStatusResponse>('/api/account', {
             method: 'DELETE',

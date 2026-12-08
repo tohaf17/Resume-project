@@ -24,6 +24,13 @@ export default function TelegramLoginPage() {
             >
                 <TelegramLoginForm />
             </Suspense>
+
+            <p className="mt-6 text-xs text-text-muted">
+                Доступ для персоналу:{' '}
+                <Link href="/admin/login" className="font-medium text-text hover:text-primary hover:underline">
+                    Вхід для адміністратора
+                </Link>
+            </p>
         </main>
     );
 }

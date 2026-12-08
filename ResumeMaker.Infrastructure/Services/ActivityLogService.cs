@@ -14,7 +14,8 @@ public sealed class ActivityLogService(AppDbContext dbContext) : IActivityLogSer
     {
         "RegistrationPromptShown", "RegistrationCompleted", "ResumeCreated", "ResumeExported",
         "TemplateCreated", "TemplateUpdated", "TemplateDeleted", "PaymentReceived",
-        "IntegrationConnected", "IntegrationDisconnected", "ExportAudit"
+        "IntegrationConnected", "IntegrationDisconnected", "ExportAudit",
+        "LinkedInProfileImported", "ResumeExportedToGoogleDrive"
     };
 
     public async Task<ActivityLogPageResponse> GetPageAsync(ActivityLogQueryRequest request, CancellationToken cancellationToken = default)
@@ -50,9 +51,15 @@ public sealed class ActivityLogService(AppDbContext dbContext) : IActivityLogSer
         if (await dbContext.ActivityLogs.AnyAsync(x => x.EventId == id, cancellationToken)) return false;
         dbContext.ActivityLogs.Add(new ActivityLog
         {
-            Id = Guid.NewGuid(), EventId = id, UserId = userId, ActorRole = actorRole,
-            EventType = eventType, EventData = JsonSerializer.Serialize(safeData),
-            IpAddress = MinimizeIp(ipAddress), CorrelationId = correlationId, CreatedAt = DateTime.UtcNow
+            Id = Guid.NewGuid(),
+            EventId = id,
+            UserId = userId,
+            ActorRole = actorRole,
+            EventType = eventType,
+            EventData = JsonSerializer.Serialize(safeData),
+            IpAddress = MinimizeIp(ipAddress),
+            CorrelationId = correlationId,
+            CreatedAt = DateTime.UtcNow
         });
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
@@ -79,7 +86,7 @@ public sealed class ActivityLogService(AppDbContext dbContext) : IActivityLogSer
     }
 
     private static string? MinimizeIp(string? ip) => string.IsNullOrWhiteSpace(ip) ? null : ip.Contains(':') ? "ipv6" : string.Join('.', ip.Split('.').Take(3)) + ".0";
-    private static readonly HashSet<string> AllowedDataKeys = new(StringComparer.OrdinalIgnoreCase) { "format", "status", "templateId", "sourcePage", "trigger", "tariffPlanId", "amount", "currency", "reason" };
+    private static readonly HashSet<string> AllowedDataKeys = new(StringComparer.OrdinalIgnoreCase) { "format", "status", "templateId", "sourcePage", "trigger", "tariffPlanId", "amount", "currency", "reason", "provider", "mode", "jobId", "resumeId" };
     private static ActivityLogItemResponse ToResponse(ActivityLogRow row) => new(row.Id, row.UserId, row.ActorRole, row.EventType,
         JsonSerializer.Deserialize<Dictionary<string, string?>>(row.EventData) ?? new(), row.CreatedAt, row.CorrelationId);
     private sealed record ActivityLogRow(Guid Id, Guid? UserId, string? ActorRole, string EventType, string EventData, DateTime CreatedAt, string? CorrelationId);

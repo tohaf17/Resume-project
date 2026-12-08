@@ -25,7 +25,9 @@ namespace ResumeMaker.Infrastructure
             services.AddDbContext<AppDbContext>(options =>
                 options.UseNpgsql(connectionString));
 
+            services.AddDataProtection();
             services.AddSingleton(TimeProvider.System);
+            services.AddSingleton<ITokenProtector, DataProtectionTokenProtector>();
             services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
             services.AddSingleton<IBlobStorageService, LocalPrivateBlobStorageService>();
             services.AddSingleton<ITelegramMessageSender, TelegramMessageSender>();
@@ -55,6 +57,13 @@ namespace ResumeMaker.Infrastructure
             services.AddScoped<IPaymentService, PaymentService>();
             services.AddScoped<IActivityLogService, ActivityLogService>();
             services.AddHostedService<SubscriptionExpirationBackgroundService>();
+            services.AddHttpClient<IOAuthProviderClient, HttpOAuthProviderClient>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(15);
+            });
+            services.AddScoped<IOAuthIntegrationService, OAuthIntegrationService>();
+            services.AddScoped<ILinkedInImportService, LinkedInImportService>();
+            services.AddScoped<IAccountProfileService, AccountProfileService>();
             return services;
         }
     }

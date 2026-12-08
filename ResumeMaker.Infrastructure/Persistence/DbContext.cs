@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using ResumeMaker.Domain.Entities;
 using ResumeMaker.Infrastructure.Persistence.Configurations;
 using System;
@@ -33,6 +33,10 @@ namespace ResumeMaker.Infrastructure.Persistence
         public DbSet<Payment> Payments => Set<Payment>();
         public DbSet<PaymentWebhookEvent> PaymentWebhookEvents => Set<PaymentWebhookEvent>();
         public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
+        public DbSet<IntegrationConfig> IntegrationConfigs => Set<IntegrationConfig>();
+        public DbSet<IntegrationToken> IntegrationTokens => Set<IntegrationToken>();
+        public DbSet<OAuthState> OAuthStates => Set<OAuthState>();
+        public DbSet<AdminMagicLink> AdminMagicLinks => Set<AdminMagicLink>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

@@ -149,7 +149,7 @@ jobs:
           flags: >-
             --port=8080 --min=0 --max=1
             --service-account=${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
-            --set-env-vars=Database__ApplyMigrationsOnStartup=false
+            --update-env-vars=Database__ApplyMigrationsOnStartup=false
             --set-secrets=ConnectionStrings__DefaultConnection=${{ vars.NEON_DATABASE_SECRET_NAME }}:latest
       - name: Resolve deployed backend URL
         id: backend-url
@@ -171,7 +171,24 @@ jobs:
           service: ${{ vars.GCP_FRONTEND_SERVICE }}
           region: ${{ vars.GCP_REGION }}
           image: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
-          flags: --port=8080 --min=0 --max=1
+          flags: >-
+            --port=8080 --min=0 --max=1
+            --update-env-vars=BACKEND_URL=${{ steps.backend-url.outputs.url }}
+      - name: Sync frontend URL to backend when configured
+        if: vars.GCP_FRONTEND_SERVICE != ''
+        shell: bash
+        run: |
+          FRONTEND_URL="$(gcloud run services describe "${{ vars.GCP_FRONTEND_SERVICE }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --format="value(status.url)")"
+          if [[ -n "$FRONTEND_URL" ]]; then
+            gcloud run services update "${{ vars.GCP_BACKEND_SERVICE }}" \
+              --region="${{ vars.GCP_REGION }}" \
+              --project="${{ vars.GCP_PROJECT_ID }}" \
+              --update-env-vars="Frontend__BaseUrl=${FRONTEND_URL},Integrations__FrontendBaseUrl=${FRONTEND_URL}" \
+              --quiet
+          fi
       - name: Verify production health
         run: |
           curl --fail --retry 10 --retry-delay 10 "${{ steps.backend-url.outputs.url }}/health/live"

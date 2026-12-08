@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
@@ -14,13 +14,54 @@ namespace Resume_Maker.Controllers
     {
         private readonly IAccountDeletionService _accountDeletionService;
         private readonly IOutputCacheStore _outputCacheStore;
+        private readonly IAccountProfileService? _accountProfileService;
 
         public AccountController(
             IAccountDeletionService accountDeletionService,
-            IOutputCacheStore outputCacheStore)
+            IOutputCacheStore outputCacheStore,
+            IAccountProfileService? accountProfileService = null)
         {
             _accountDeletionService = accountDeletionService;
             _outputCacheStore = outputCacheStore;
+            _accountProfileService = accountProfileService;
+        }
+
+        [HttpGet("profile")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetProfile(CancellationToken cancellationToken)
+        {
+            if (!TryGetUserId(out var userId))
+                return Unauthorized();
+            if (_accountProfileService is null)
+                return NotFound(new { message = "Сервіс профілю недоступний." });
+
+            var profile = await _accountProfileService.GetProfileAsync(userId, cancellationToken);
+            if (profile is null)
+                return NotFound(new { message = "Користувача не знайдено." });
+
+            return Ok(profile);
+        }
+
+        [HttpPut("profile")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        public async Task<IActionResult> UpdateProfile(
+            [FromBody] UpdateAccountProfileRequest? request,
+            CancellationToken cancellationToken)
+        {
+            if (!TryGetUserId(out var userId))
+                return Unauthorized();
+            if (_accountProfileService is null)
+                return BadRequest(new { message = "Сервіс профілю недоступний." });
+
+            var (profile, error) = await _accountProfileService.UpdateProfileAsync(userId, request, cancellationToken);
+            if (error is not null || profile is null)
+                return BadRequest(new { message = error });
+
+            return Ok(profile);
         }
 
         [HttpDelete]

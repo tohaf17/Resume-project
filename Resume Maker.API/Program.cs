@@ -25,6 +25,10 @@ builder.Services.Configure<JwtOptions>(
     builder.Configuration.GetSection(JwtOptions.SectionName));
 builder.Services.Configure<StripeOptions>(
     builder.Configuration.GetSection(StripeOptions.SectionName));
+builder.Services.Configure<OAuthIntegrationsOptions>(
+    builder.Configuration.GetSection(OAuthIntegrationsOptions.SectionName));
+builder.Services.Configure<AdminAccessOptions>(
+    builder.Configuration.GetSection(AdminAccessOptions.SectionName));
 
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
           ?? throw new InvalidOperationException("Jwt section is missing");
@@ -190,6 +194,68 @@ using (var scope = app.Services.CreateScope())
         await dbContext.SaveChangesAsync();
     }
 
+    var requiredFeatures = new (Guid Id, string Code, string Name)[]
+    {
+        (Guid.Parse("10000000-0000-0000-0000-000000000001"), "EXPORT_DOCX", "Експорт DOCX"),
+        (Guid.Parse("10000000-0000-0000-0000-000000000002"), "COLOR_CUSTOMIZATION", "Налаштування кольорів"),
+        (Guid.Parse("10000000-0000-0000-0000-000000000003"), "PREMIUM_TEMPLATE", "Premium-шаблони")
+    };
+    var existingFeatureCodes = await dbContext.Features.Select(f => f.Code).ToListAsync();
+    var addedFeatures = false;
+    foreach (var (id, code, name) in requiredFeatures)
+    {
+        if (!existingFeatureCodes.Contains(code, StringComparer.OrdinalIgnoreCase))
+        {
+            dbContext.Features.Add(new Feature { Id = id, Code = code, Name = name });
+            addedFeatures = true;
+        }
+    }
+    if (addedFeatures)
+        await dbContext.SaveChangesAsync();
+
+    var templateSeedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    if (!await dbContext.ResumeTemplates.AnyAsync())
+    {
+        dbContext.ResumeTemplates.AddRange(
+            new ResumeTemplate
+            {
+                Id = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                Name = "Мінімалістичний класичний",
+                Slug = "minimalist-classic",
+                Description = "Чистий одноколонковий шаблон, що ідеально проходить ATS-системи.",
+                Category = "IT & Tech",
+                PreviewImageUrl = "/images/templates/minimalist-classic.png",
+                PreviewBlobKey = "",
+                LayoutBlobKey = "",
+                StructureSchemaJson = "{\"columns\":1,\"theme\":\"light\"}",
+                RendererKey = "classic-v1",
+                IsPremium = false,
+                IsActive = true,
+                IsPublished = true,
+                CreatedAt = templateSeedDate,
+                UpdatedAt = templateSeedDate
+            },
+            new ResumeTemplate
+            {
+                Id = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                Name = "Сучасний двоколонковий",
+                Slug = "modern-two-column",
+                Description = "Акцентний шаблон із бічною панеллю для навичок та контактів.",
+                Category = "Design & Creative",
+                PreviewImageUrl = "/images/templates/modern-two-column.png",
+                PreviewBlobKey = "",
+                LayoutBlobKey = "",
+                StructureSchemaJson = "{\"columns\":2,\"theme\":\"accent-blue\"}",
+                RendererKey = "modern-two-column-v1",
+                IsPremium = true,
+                IsActive = true,
+                IsPublished = true,
+                CreatedAt = templateSeedDate,
+                UpdatedAt = templateSeedDate
+            });
+        await dbContext.SaveChangesAsync();
+    }
+
     if (!await dbContext.TariffPlans.AnyAsync(p => p.IsActive && p.Price > 0))
     {
         var now = DateTime.UtcNow;
@@ -311,3 +377,7 @@ app.MapGet("/health/ready", async (AppDbContext dbContext, CancellationToken can
 });
 
 app.Run();
+
+public partial class Program
+{
+}

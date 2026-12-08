@@ -8,7 +8,7 @@ using System.Text;
 
 namespace ResumeMaker.Infrastructure.Repositories
 {
-    public class TelegramAuthRepository:ITelegramAuthRepository
+    public class TelegramAuthRepository : ITelegramAuthRepository
     {
         private readonly AppDbContext _context;
         public TelegramAuthRepository(AppDbContext context)

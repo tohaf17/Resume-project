@@ -15,7 +15,7 @@ import {
 } from '@/components/UI';
 import { publicServerApi } from '@/lib/api/publicApi';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: 'Тарифи та підписки — Resume Builder',

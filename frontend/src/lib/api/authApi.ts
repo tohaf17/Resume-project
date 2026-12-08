@@ -2,6 +2,7 @@ import { apiFetch } from './client';
 import type {
     AdminLoginRequest,
     AdminLoginResponse,
+    AdminMagicLoginRequest,
     LogoutRequest,
     TelegramAuthResponse,
     TelegramAuthStatusResponse,
@@ -36,6 +37,12 @@ export const authApi = {
 
     adminLogin: (payload: AdminLoginRequest) =>
         apiFetch<AdminLoginResponse>('/api/admin/auth/login', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    adminMagicLogin: (payload: AdminMagicLoginRequest) =>
+        apiFetch<AdminLoginResponse>('/api/admin/auth/magic-login', {
             method: 'POST',
             body: JSON.stringify(payload),
         }),

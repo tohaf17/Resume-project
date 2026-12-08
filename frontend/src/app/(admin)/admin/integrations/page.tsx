@@ -28,7 +28,7 @@ export default function AdminIntegrationsPage() {
             name: 'Backend REST API & OutputCache',
             description: 'Основний сервер обробки запитів, авторизації та публічного кешу.',
             status: 'Checking',
-            details: `Endpoint: ${API_BASE_URL}`,
+            details: `Endpoint: ${API_BASE_URL || '/api'}`,
         },
         {
             id: 'telegram',
