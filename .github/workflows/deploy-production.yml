@@ -40,9 +40,8 @@ jobs:
           GCP_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
           GCP_BACKEND_SERVICE: ${{ vars.GCP_BACKEND_SERVICE }}
           NEON_DATABASE_SECRET_NAME: ${{ vars.NEON_DATABASE_SECRET_NAME }}
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
-          for value in GCP_ARTIFACT_REGISTRY GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT GCP_RUNTIME_SERVICE_ACCOUNT GCP_BACKEND_SERVICE NEON_DATABASE_SECRET_NAME NEON_DATABASE_URL; do
+          for value in GCP_ARTIFACT_REGISTRY GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT GCP_RUNTIME_SERVICE_ACCOUNT GCP_BACKEND_SERVICE NEON_DATABASE_SECRET_NAME; do
             if [[ -z "${!value}" ]]; then echo "Missing production configuration: $value"; exit 1; fi
           done
 
@@ -58,9 +57,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.401
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
       - name: Build and run PostgreSQL migration bundle
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
         run: |
           dotnet tool install --global dotnet-ef --version 10.0.15
           dotnet restore "Resume Maker.slnx"
@@ -69,6 +73,14 @@ jobs:
             --startup-project "Resume Maker.API/ResumeMaker.API.csproj" \
             --configuration Release --self-contained -r linux-x64 \
             --output ./artifacts/efbundle
+          NEON_DATABASE_URL="$(gcloud secrets versions access latest \
+            --secret="${{ vars.NEON_DATABASE_SECRET_NAME }}" \
+            --project="${{ vars.GCP_PROJECT_ID }}")"
+          if [[ -z "$NEON_DATABASE_URL" ]]; then
+            echo "The Neon connection string secret is empty."
+            exit 1
+          fi
+          echo "::add-mask::$NEON_DATABASE_URL"
           ./artifacts/efbundle --connection "$NEON_DATABASE_URL"
 
   deploy:
