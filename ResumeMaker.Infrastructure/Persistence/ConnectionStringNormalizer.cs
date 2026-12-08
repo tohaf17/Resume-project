@@ -1,4 +1,5 @@
 using Npgsql;
+using System.Text.RegularExpressions;
 
 namespace ResumeMaker.Infrastructure.Persistence;
 
@@ -13,7 +14,9 @@ public static class ConnectionStringNormalizer
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
             || (uri.Scheme != "postgresql" && uri.Scheme != "postgres"))
         {
-            return value;
+            return value.StartsWith("Host=", StringComparison.OrdinalIgnoreCase)
+                ? NormalizeKeyValueConnectionString(value)
+                : value;
         }
 
         var userInfoSeparator = uri.UserInfo.IndexOf(':');
@@ -35,5 +38,37 @@ public static class ConnectionStringNormalizer
         };
 
         return builder.ConnectionString;
+    }
+
+    private static string NormalizeKeyValueConnectionString(string value)
+    {
+        try
+        {
+            return new NpgsqlConnectionStringBuilder(value).ConnectionString;
+        }
+        catch (ArgumentException)
+        {
+            var match = Regex.Match(
+                value,
+                @"Host\s*=\s*(?<host>.*?);\s*Database\s*=\s*(?<database>.*?);\s*Username\s*=\s*(?<username>.*?);\s*Password\s*=(?<password>.*?);\s*SSL Mode\s*=\s*(?<sslMode>.*?);(?:\s*Channel Binding\s*=\s*(?<channelBinding>.*?);?)?\s*$",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+            if (!match.Success)
+                throw;
+
+            var sslMode = match.Groups["sslMode"].Value.Trim();
+            var builder = new NpgsqlConnectionStringBuilder
+            {
+                Host = match.Groups["host"].Value.Trim(),
+                Database = match.Groups["database"].Value.Trim(),
+                Username = match.Groups["username"].Value.Trim(),
+                Password = match.Groups["password"].Value.Trim(),
+                SslMode = Enum.TryParse<SslMode>(sslMode, true, out var parsedSslMode)
+                    ? parsedSslMode
+                    : SslMode.Require
+            };
+
+            return builder.ConnectionString;
+        }
     }
 }
