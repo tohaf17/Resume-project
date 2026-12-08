@@ -19,8 +19,8 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(payment => payment.IdempotencyKey).HasMaxLength(255).IsRequired();
         builder.Property(payment => payment.CheckoutUrl).HasMaxLength(1000);
         builder.HasIndex(payment => new { payment.UserId, payment.IdempotencyKey }).IsUnique();
-        builder.HasIndex(payment => payment.ExternalPaymentId).IsUnique().HasFilter("[ExternalPaymentId] IS NOT NULL");
-        builder.HasIndex(payment => payment.StripePaymentIntentId).IsUnique().HasFilter("[StripePaymentIntentId] IS NOT NULL");
+        builder.HasIndex(payment => payment.ExternalPaymentId).IsUnique().HasFilter("\"ExternalPaymentId\" IS NOT NULL");
+        builder.HasIndex(payment => payment.StripePaymentIntentId).IsUnique().HasFilter("\"StripePaymentIntentId\" IS NOT NULL");
         builder.HasOne<TariffPlan>().WithMany().HasForeignKey(payment => payment.TariffPlanId).OnDelete(DeleteBehavior.Restrict);
     }
 }

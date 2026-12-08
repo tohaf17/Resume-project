@@ -46,7 +46,7 @@ namespace ResumeMaker.Infrastructure.Persistence.Configurations
 
             builder.HasIndex(u => u.Email)
                 .IsUnique()
-                .HasFilter("[Email] IS NOT NULL");
+                .HasFilter("\"Email\" IS NOT NULL");
 
             builder.Property(u => u.PasswordHash)
                 .HasMaxLength(256)

@@ -36,7 +36,11 @@ namespace ResumeMaker.Application.Interfaces.Services
             UpdateGuestResumeRequest request,
             CancellationToken cancellationToken = default);
 
-        Task<ServiceResult<byte[]>> ExportPdfAsync(Guid draftId, Guid guestSessionId, CancellationToken cancellationToken);
+        Task<ServiceResult<byte[]>> ExportPdfAsync(
+            Guid draftId,
+            Guid guestSessionId,
+            ExportGuestPdfRequest? request = null,
+            CancellationToken cancellationToken = default);
 
         Task<ServiceResult<ClaimDraftResponse>> ClaimDraftAsync(
             Guid draftId, Guid guestSessionId, Guid userId, CancellationToken cancellationToken);

@@ -18,7 +18,6 @@ builder.Services.AddControllers();
 builder.Services.AddOutputCache(options => options.AddPolicy("public-content", policy =>
     policy.Expire(TimeSpan.FromMinutes(5)).Tag("public-content")));
 
-// Конфігурація підключення до бази даних
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IResumeService, ResumeService>();
 
@@ -98,11 +97,10 @@ builder.Services.AddCors(options =>
         else
             policy.WithOrigins(origins);
 
-        policy.AllowAnyHeader().AllowAnyMethod();
+        policy.AllowAnyHeader().AllowAnyMethod().AllowCredentials();
     });
 });
 
-// Конфігурація Rate Limiter
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -162,7 +160,6 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
-// Конфігурація TelegramBotOptions та сервісів видалення акаунта
 builder.Services.Configure<TelegramBotOptions>(
     builder.Configuration.GetSection(TelegramBotOptions.SectionName));
 
@@ -194,16 +191,132 @@ using (var scope = app.Services.CreateScope())
         });
         await dbContext.SaveChangesAsync();
     }
+
+    var requiredFeatures = new (Guid Id, string Code, string Name)[]
+    {
+        (Guid.Parse("10000000-0000-0000-0000-000000000001"), "EXPORT_DOCX", "Експорт DOCX"),
+        (Guid.Parse("10000000-0000-0000-0000-000000000002"), "COLOR_CUSTOMIZATION", "Налаштування кольорів"),
+        (Guid.Parse("10000000-0000-0000-0000-000000000003"), "PREMIUM_TEMPLATE", "Premium-шаблони")
+    };
+    var existingFeatureCodes = await dbContext.Features.Select(f => f.Code).ToListAsync();
+    var addedFeatures = false;
+    foreach (var (id, code, name) in requiredFeatures)
+    {
+        if (!existingFeatureCodes.Contains(code, StringComparer.OrdinalIgnoreCase))
+        {
+            dbContext.Features.Add(new Feature { Id = id, Code = code, Name = name });
+            addedFeatures = true;
+        }
+    }
+    if (addedFeatures)
+        await dbContext.SaveChangesAsync();
+
+    var templateSeedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    if (!await dbContext.ResumeTemplates.AnyAsync())
+    {
+        dbContext.ResumeTemplates.AddRange(
+            new ResumeTemplate
+            {
+                Id = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                Name = "Мінімалістичний класичний",
+                Slug = "minimalist-classic",
+                Description = "Чистий одноколонковий шаблон, що ідеально проходить ATS-системи.",
+                Category = "IT & Tech",
+                PreviewImageUrl = "/images/templates/minimalist-classic.png",
+                PreviewBlobKey = "",
+                LayoutBlobKey = "",
+                StructureSchemaJson = "{\"columns\":1,\"theme\":\"light\"}",
+                RendererKey = "classic-v1",
+                IsPremium = false,
+                IsActive = true,
+                IsPublished = true,
+                CreatedAt = templateSeedDate,
+                UpdatedAt = templateSeedDate
+            },
+            new ResumeTemplate
+            {
+                Id = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                Name = "Сучасний двоколонковий",
+                Slug = "modern-two-column",
+                Description = "Акцентний шаблон із бічною панеллю для навичок та контактів.",
+                Category = "Design & Creative",
+                PreviewImageUrl = "/images/templates/modern-two-column.png",
+                PreviewBlobKey = "",
+                LayoutBlobKey = "",
+                StructureSchemaJson = "{\"columns\":2,\"theme\":\"accent-blue\"}",
+                RendererKey = "modern-two-column-v1",
+                IsPremium = true,
+                IsActive = true,
+                IsPublished = true,
+                CreatedAt = templateSeedDate,
+                UpdatedAt = templateSeedDate
+            });
+        await dbContext.SaveChangesAsync();
+    }
+
+    if (!await dbContext.TariffPlans.AnyAsync(p => p.IsActive && p.Price > 0))
+    {
+        var now = DateTime.UtcNow;
+        var allFeatures = await dbContext.Features.ToListAsync();
+        var existingPro = await dbContext.TariffPlans
+            .Include(p => p.Features)
+            .FirstOrDefaultAsync(p => p.Name == "Pro");
+
+        if (existingPro is not null)
+        {
+            existingPro.IsActive = true;
+            existingPro.Price = existingPro.Price > 0 ? existingPro.Price : 199m;
+            existingPro.Currency = string.IsNullOrWhiteSpace(existingPro.Currency) ? "UAH" : existingPro.Currency;
+            existingPro.DurationDays = existingPro.DurationDays > 0 ? existingPro.DurationDays : 30;
+            existingPro.UpdatedAt = now;
+
+            var linkedFeatureIds = existingPro.Features.Select(f => f.FeatureId).ToHashSet();
+            foreach (var feature in allFeatures.Where(f => !linkedFeatureIds.Contains(f.Id)))
+            {
+                existingPro.Features.Add(new TariffPlanFeature
+                {
+                    TariffPlanId = existingPro.Id,
+                    FeatureId = feature.Id,
+                    Feature = feature
+                });
+            }
+        }
+        else
+        {
+            var proPlan = new TariffPlan
+            {
+                Id = Guid.NewGuid(),
+                Name = "Pro",
+                Price = 199m,
+                Currency = "UAH",
+                DurationDays = 30,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            dbContext.TariffPlans.Add(proPlan);
+            foreach (var feature in allFeatures)
+            {
+                proPlan.Features.Add(new TariffPlanFeature
+                {
+                    TariffPlanId = proPlan.Id,
+                    FeatureId = feature.Id,
+                    Feature = feature
+                });
+            }
+        }
+
+        await dbContext.SaveChangesAsync();
+    }
 }
 
-// Configure the HTTP request pipeline.
 app.UseHttpsRedirection();
 app.UseCors("PublicApiPolicy");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Блокування створення та зміни записів для акаунтів, запланованих до видалення
 app.Use(async (context, next) =>
 {
     if (context.User.Identity?.IsAuthenticated == true &&
@@ -213,7 +326,6 @@ app.Use(async (context, next) =>
     {
         var path = context.Request.Path.Value ?? string.Empty;
 
-        // Пропускаємо повторний ідемпотентний DELETE /api/account (поверне існуючий requestId)
         if (!path.Equals("/api/account", StringComparison.OrdinalIgnoreCase))
         {
             var userIdClaim = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -242,6 +354,7 @@ app.Use(async (context, next) =>
 
 app.UseOutputCache();
 app.MapControllers();
+
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/health/ready", async (AppDbContext dbContext, CancellationToken cancellationToken) =>
 {
@@ -256,11 +369,11 @@ app.MapGet("/health/ready", async (AppDbContext dbContext, CancellationToken can
     }
     catch
     {
-        // Do not expose dependency details from the readiness endpoint.
     }
 
     return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 });
+
 app.Run();
 
 public partial class Program

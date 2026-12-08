@@ -20,15 +20,11 @@ public sealed class ResumeExportService(
     private static readonly TimeSpan SignedUrlTtl = TimeSpan.FromMinutes(30);
 
     public async Task<EnqueueExportResponse?> EnqueueExportAsync(
-        Guid userId,
-        Guid resumeId,
-        ExportFormat format,
-        CancellationToken cancellationToken = default)
+    Guid userId,
+    Guid resumeId,
+    ExportFormat format,
+    CancellationToken cancellationToken = default)
     {
-        if (format == ExportFormat.Docx && entitlementService is not null &&
-            !await entitlementService.HasFeatureAsync(userId, "EXPORT_DOCX", cancellationToken))
-            throw new FeatureNotAvailableException("EXPORT_DOCX");
-
         var resume = await dbContext.Resumes
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId, cancellationToken);
@@ -46,9 +42,7 @@ public sealed class ResumeExportService(
                 j.Destination == ExportDestination.Local &&
                 j.Format == format &&
                 j.ResumeUpdatedAt == resume.UpdatedAt &&
-                (j.Status == ExportStatus.Queued ||
-                 j.Status == ExportStatus.Processing ||
-                 (j.Status == ExportStatus.Completed && (j.ExpiresAt == null || j.ExpiresAt > now))))
+                (j.Status == ExportStatus.Queued || j.Status == ExportStatus.Processing))
             .OrderByDescending(j => j.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
