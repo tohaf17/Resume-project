@@ -19,7 +19,8 @@ namespace ResumeMaker.Infrastructure
             this IServiceCollection services,
             IConfiguration configuration)
         {
-            var connectionString = configuration.GetConnectionString("DefaultConnection");
+            var connectionString = ConnectionStringNormalizer.Normalize(
+                configuration.GetConnectionString("DefaultConnection"));
 
             services.AddDbContext<AppDbContext>(options =>
                 options.UseNpgsql(connectionString));
