@@ -56,6 +56,7 @@ function toGuestPayload(content: ResumeContent) {
                 startDate: item.startDate || null,
                 endDate: item.endDate || null,
             })),
+            skills: (content.skills ?? []).map((item) => item.trim()).filter(Boolean),
         },
     };
 }

@@ -294,10 +294,36 @@ export function ResumeEditorWorkspace({
         if (!selectedFile) return;
         setUploadingPhoto(true);
         try {
+            let fileToUpload: File = selectedFile;
+            let uploadCrop: PhotoCroppingDto = crop;
+
+            if (croppedPreviewUrl.startsWith('blob:')) {
+                try {
+                    const previewResponse = await fetch(croppedPreviewUrl);
+                    if (previewResponse.ok) {
+                        const previewBlob = await previewResponse.blob();
+                        if (previewBlob.size > 0) {
+                            fileToUpload = new File([previewBlob], 'avatar.jpg', {
+                                type: previewBlob.type || 'image/jpeg',
+                            });
+                            uploadCrop = {
+                                x: 0,
+                                y: 0,
+                                width: crop.width,
+                                height: crop.height,
+                                zoom: 1,
+                            };
+                        }
+                    }
+                } catch {
+                    // Fallback to uploading the original file with crop coordinates
+                }
+            }
+
             const uploaded = await resumeEditorApi.uploadPhoto(
                 state.resumeId,
-                selectedFile,
-                crop
+                fileToUpload,
+                uploadCrop
             );
             state.setPhoto(uploaded.blobUrl, uploaded.cropping);
             setRawImageSrc(null);

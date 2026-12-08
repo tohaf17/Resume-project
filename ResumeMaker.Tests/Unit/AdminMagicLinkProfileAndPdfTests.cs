@@ -318,4 +318,146 @@ public sealed class AdminMagicLinkProfileAndPdfTests
         Assert.True(pdfBytes.Length > 500);
         Assert.Equal("%PDF-"u8.ToArray(), pdfBytes.Take(5).ToArray());
     }
+
+    [Fact]
+    public async Task DocxResumeGenerator_RespectsBlocksOrderAndOmitsRawIdsAndPersonalInfoLabel()
+    {
+        var generator = new DocxResumeGenerator(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        var snapshot = new ExportSnapshot
+        {
+            ResumeId = Guid.NewGuid(),
+            TemplateId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+            Title = "Моє резюме",
+            ColorScheme = "blue",
+            FontFamily = "Inter",
+            Language = "uk",
+            BlocksOrder = """["skills","personalInfo","experience","education"]""",
+            ContentJson = """
+            {
+              "personalInfo": {
+                "fullName": "Іван Тест",
+                "jobTitle": "Senior Developer",
+                "email": "ivan@example.com",
+                "phone": "+380671234567",
+                "location": "Черкаси",
+                "summary": "Рядок 1\nРядок 2"
+              },
+              "experience": [
+                {
+                  "id": "exp-1796701605568",
+                  "position": "Team Lead",
+                  "company": "Acme",
+                  "startDate": "06.2020",
+                  "isCurrent": true,
+                  "description": "Керування командою"
+                }
+              ],
+              "education": [
+                {
+                  "id": "edu-1796701681079",
+                  "institution": "ЧНУ",
+                  "degree": "Магістр",
+                  "fieldOfStudy": "Інженерія ПЗ",
+                  "startDate": "2019",
+                  "endDate": "2023"
+                }
+              ],
+              "skills": ["C#", "Next.js"]
+            }
+            """
+        };
+
+        await using var photoStream = new MemoryStream(SamplePngBytes);
+        var bytes = await generator.GenerateAsync(snapshot, photoStream);
+        Assert.NotEmpty(bytes);
+
+        using var ms = new MemoryStream(bytes);
+        using var wordDoc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(ms, isEditable: false);
+        var fullText = wordDoc.MainDocumentPart!.Document!.Body!.InnerText;
+
+        Assert.Contains("Іван Тест", fullText, StringComparison.Ordinal);
+        Assert.Contains("Senior Developer", fullText, StringComparison.Ordinal);
+        Assert.Contains("C#", fullText, StringComparison.Ordinal);
+        Assert.Contains("Дотепер", fullText, StringComparison.Ordinal);
+        Assert.DoesNotContain("exp-1796701605568", fullText, StringComparison.Ordinal);
+        Assert.DoesNotContain("edu-1796701681079", fullText, StringComparison.Ordinal);
+        Assert.DoesNotContain("PERSONALINFO", fullText, StringComparison.OrdinalIgnoreCase);
+
+        var idxHeader = fullText.IndexOf("Іван Тест", StringComparison.Ordinal);
+        var idxSkills = fullText.IndexOf("НАВИЧКИ", StringComparison.Ordinal);
+        var idxSummary = fullText.IndexOf("ПРО СЕБЕ", StringComparison.Ordinal);
+        var idxExp = fullText.IndexOf("ДОСВІД РОБОТИ", StringComparison.Ordinal);
+        var idxEdu = fullText.IndexOf("ОСВІТА", StringComparison.Ordinal);
+
+        Assert.True(idxHeader >= 0 && idxSkills > idxHeader);
+        Assert.True(idxSummary > idxSkills);
+        Assert.True(idxExp > idxSummary);
+        Assert.True(idxEdu > idxExp);
+    }
+
+    [Fact]
+    public async Task GuestResumeService_PersistsSkillsAndExportsPdfWithBlocksOrder()
+    {
+        using var db = TestDb.CreateInMemory();
+        var templateId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        db.ResumeTemplates.Add(new ResumeTemplate
+        {
+            Id = templateId,
+            Name = "Classic",
+            Slug = "classic-skills-test",
+            Description = "d",
+            Category = "IT",
+            PreviewImageUrl = "/",
+            StructureSchemaJson = "{}",
+            RendererKey = "classic-v1",
+            IsActive = true,
+            IsPublished = true
+        });
+        await db.SaveChangesAsync();
+
+        var service = new GuestResumeService(
+            db,
+            [new PdfResumeDocumentGenerator()],
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<GuestResumeService>.Instance);
+
+        var created = await service.CreateDraftAsync(new CreateGuestResumeRequest { TemplateId = templateId }, null);
+        Assert.True(created.IsSuccess);
+        var (draft, sessionId) = created.Data;
+
+        var updated = await service.UpdateDraftAsync(
+            draft.Id,
+            sessionId,
+            new UpdateGuestResumeRequest
+            {
+                Content = new GuestResumeContentDto
+                {
+                    PersonalInfo = new GuestPersonalInfoDto
+                    {
+                        FullName = "Іван Гість",
+                        JobTitle = "QA",
+                        Summary = "Автоматизація"
+                    },
+                    Experience = [],
+                    Education = [],
+                    Skills = ["Playwright", "xUnit"]
+                }
+            });
+
+        Assert.True(updated.IsSuccess);
+        Assert.Equal(["Playwright", "xUnit"], updated.Data!.Content.Skills);
+
+        var exported = await service.ExportPdfAsync(
+            draft.Id,
+            sessionId,
+            new ExportGuestPdfRequest
+            {
+                ColorScheme = "blue",
+                FontFamily = "Inter",
+                Language = "uk",
+                BlocksOrder = ["skills", "personalInfo", "experience", "education"]
+            });
+
+        Assert.True(exported.IsSuccess);
+        Assert.Equal("%PDF-"u8.ToArray(), exported.Data!.Take(5).ToArray());
+    }
 }

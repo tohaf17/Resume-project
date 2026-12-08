@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 
 namespace ResumeMaker.Application.DTOs.Request
@@ -22,12 +22,17 @@ namespace ResumeMaker.Application.DTOs.Request
         [Required]
         public List<GuestEducationItemDto> Education { get; set; } = new();
 
+        [MaxLength(50, ErrorMessage = "Максимальна кількість навичок — 50.")]
+        public List<string> Skills { get; set; } = new();
+
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {
             if (Experience?.Exists(item => item is null) == true)
                 yield return new ValidationResult("Запис про досвід не може бути порожнім.", new[] { nameof(Experience) });
             if (Education?.Exists(item => item is null) == true)
                 yield return new ValidationResult("Запис про освіту не може бути порожнім.", new[] { nameof(Education) });
+            if (Skills?.Exists(item => item is not null && item.Length > 100) == true)
+                yield return new ValidationResult("Назва навички не може перевищувати 100 символів.", new[] { nameof(Skills) });
         }
     }
 
