@@ -113,21 +113,36 @@ public class TelegramBotWorker : BackgroundService
         if (trimmed.StartsWith("/admin ", StringComparison.OrdinalIgnoreCase))
         {
             var seed = trimmed["/admin ".Length..].Trim();
-            using var adminScope = _scopeFactory.CreateScope();
-            var adminAuthService = adminScope.ServiceProvider.GetRequiredService<IAdminAuthService>();
-            var (loginUrl, token, error) = await adminAuthService.IssueTelegramMagicLinkAsync(
-                seed, chatId, telegramUsername, ct);
-
-            if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(loginUrl))
+            try
             {
-                await sendAsync(chatId, error ?? "Не вдалося створити посилання для входу адміністратора.", ct);
-                return;
-            }
+                using var adminScope = _scopeFactory.CreateScope();
+                var adminAuthService = adminScope.ServiceProvider.GetRequiredService<IAdminAuthService>();
+                var (loginUrl, token, error) = await adminAuthService.IssueTelegramMagicLinkAsync(
+                    seed, chatId, telegramUsername, ct);
 
-            await sendAsync(
-                chatId,
-                $"Тимчасове посилання для входу в адмін-панель (дійсне 10 хв):\n{loginUrl}\n\nОдноразовий токен:\n{token}",
-                ct);
+                if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(loginUrl))
+                {
+                    await sendAsync(chatId, error ?? "Не вдалося створити посилання для входу адміністратора.", ct);
+                    return;
+                }
+
+                await sendAsync(
+                    chatId,
+                    $"Тимчасове посилання для входу в адмін-панель (дійсне 10 хв):\n{loginUrl}\n\nОдноразовий токен:\n{token}",
+                    ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Не вдалося обробити команду /admin для Telegram chat {ChatId}.", chatId);
+                await sendAsync(
+                    chatId,
+                    "Не вдалося створити посилання адміністратора. Перевірте конфігурацію та спробуйте ще раз.",
+                    ct);
+            }
             return;
         }
 

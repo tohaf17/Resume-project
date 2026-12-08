@@ -251,24 +251,28 @@ export const useResumeEditorStore = create<ResumeEditorState>((set) => ({
     setBlocksOrder: (blocksOrder) =>
         set((s) => ({
             blocksOrder,
+            isDirty: true,
             revision: s.revision + 1,
         })),
 
     setColorScheme: (colorScheme) =>
         set((s) => ({
             colorScheme,
+            isDirty: true,
             revision: s.revision + 1,
         })),
 
     setFontFamily: (fontFamily) =>
         set((s) => ({
             fontFamily,
+            isDirty: true,
             revision: s.revision + 1,
         })),
 
     setLanguage: (language) =>
         set((s) => ({
             language,
+            isDirty: true,
             revision: s.revision + 1,
         })),
 

@@ -111,6 +111,36 @@ public sealed class AdminMagicLinkProfileAndPdfTests
     }
 
     [Fact]
+    public async Task TelegramBotWorker_AdminCommand_WhenServiceFails_SendsRecoveryMessage()
+    {
+        var sender = new Mock<ITelegramMessageSender>();
+        var adminAuth = new Mock<IAdminAuthService>();
+        adminAuth
+            .Setup(a => a.IssueTelegramMagicLinkAsync("my-seed", 555L, "ivan", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+        var provider = new Mock<IServiceProvider>();
+        provider.Setup(s => s.GetService(typeof(IAdminAuthService))).Returns(adminAuth.Object);
+        var scope = new Mock<IServiceScope>();
+        scope.SetupGet(s => s.ServiceProvider).Returns(provider.Object);
+        var scopes = new Mock<IServiceScopeFactory>();
+        scopes.Setup(f => f.CreateScope()).Returns(scope.Object);
+
+        var worker = new TelegramBotWorker(
+            Options.Create(new TelegramBotOptions { Username = "bot", Token = string.Empty }),
+            scopes.Object,
+            NullLogger<TelegramBotWorker>.Instance,
+            sender.Object);
+
+        await worker.HandleMessageAsync(555L, "/admin my-seed", "ivan");
+
+        sender.Verify(s => s.SendMessageAsync(
+            555L,
+            It.Is<string>(m => m.Contains("Не вдалося створити посилання адміністратора", StringComparison.Ordinal)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task AccountProfileService_GetAndUpdate_PersistsNamesPhoneAndValidatesFormat()
     {
         using var db = TestDb.CreateInMemory();
