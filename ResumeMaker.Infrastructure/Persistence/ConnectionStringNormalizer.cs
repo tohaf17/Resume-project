@@ -10,7 +10,7 @@ public static class ConnectionStringNormalizer
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
 
-        var value = connectionString.Trim();
+        var value = connectionString.Trim().Trim('"').Trim('\'').Trim();
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
             || (uri.Scheme != "postgresql" && uri.Scheme != "postgres"))
         {

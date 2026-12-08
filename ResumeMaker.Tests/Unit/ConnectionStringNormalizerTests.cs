@@ -40,4 +40,14 @@ public sealed class ConnectionStringNormalizerTests
         Assert.Equal("pass;word", parsed.Password);
         Assert.Equal("VerifyFull", parsed.SslMode.ToString());
     }
+
+    [Fact]
+    public void Normalize_RemovesOuterQuotesFromConnectionString()
+    {
+        var result = ConnectionStringNormalizer.Normalize(
+            "\"Host=localhost;Database=resumedb;Username=owner;Password=secret;SSL Mode=Require;\"");
+
+        Assert.Contains("Host=localhost", result);
+        Assert.Contains("Password=secret", result);
+    }
 }
