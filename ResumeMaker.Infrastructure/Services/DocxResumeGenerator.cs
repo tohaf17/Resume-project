@@ -215,7 +215,8 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
         "contact",
         "skills",
         "languages",
-        "certifications"
+        "certifications",
+        "education"
     };
 
     private static string BuildFallbackHtml(ExportSnapshot snapshot, string? photoDataUrl, string resolvedFont)
@@ -267,6 +268,12 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
                             orderedKeys.Add(key);
                         }
                     }
+
+                    if (TryGetPersonalSummary(sections, out _)
+                        && !orderedKeys.Contains("summary", StringComparer.OrdinalIgnoreCase))
+                    {
+                        orderedKeys.Add("summary");
+                    }
                 }
             }
             catch (JsonException)
@@ -289,14 +296,26 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
             }
 
             var rightSb = new StringBuilder();
+            var renderedSections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var key in orderedKeys)
             {
-                if (!sections.TryGetValue(key, out var element))
+                var normalizedKey = NormalizeSectionKey(key);
+                if (normalizedKey == "personalInfo")
+                {
+                    if (!TryGetPersonalSummary(sections, out _))
+                        continue;
+                    normalizedKey = "summary";
+                }
+
+                if (!renderedSections.Add(normalizedKey))
                     continue;
 
-                var sectionTitle = GetSectionTitle(key, isUk);
-                var targetSb = SidebarSectionKeys.Contains(key) ? leftSb : rightSb;
-                var headingColor = SidebarSectionKeys.Contains(key) ? "#E2E8F0" : "#111827";
+                if (!TryGetSectionElement(sections, normalizedKey, out var element))
+                    continue;
+
+                var sectionTitle = GetSectionTitle(normalizedKey, isUk);
+                var targetSb = SidebarSectionKeys.Contains(normalizedKey) ? leftSb : rightSb;
+                var headingColor = SidebarSectionKeys.Contains(normalizedKey) ? "#E2E8F0" : "#111827";
                 targetSb.Append($"<p style=\"font-size:11pt;font-weight:bold;margin-top:10pt;color:{headingColor};\">{WebUtility.HtmlEncode(sectionTitle)}</p>");
                 AppendJsonSection(targetSb, element);
             }
@@ -319,12 +338,24 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
             sb.Append($"<p style=\"font-size:18pt;font-weight:bold;\">{WebUtility.HtmlEncode(snapshot.Title)}</p>");
         }
 
+        var renderedClassicSections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var key in orderedKeys)
         {
-            if (!sections.TryGetValue(key, out var element))
+            var normalizedKey = NormalizeSectionKey(key);
+            if (normalizedKey == "personalInfo")
+            {
+                if (!TryGetPersonalSummary(sections, out _))
+                    continue;
+                normalizedKey = "summary";
+            }
+
+            if (!renderedClassicSections.Add(normalizedKey))
                 continue;
 
-            var sectionTitle = GetSectionTitle(key, isUk);
+            if (!TryGetSectionElement(sections, normalizedKey, out var element))
+                continue;
+
+            var sectionTitle = GetSectionTitle(normalizedKey, isUk);
             sb.Append($"<p style=\"font-size:11pt;font-weight:bold;margin-top:10pt;\">{WebUtility.HtmlEncode(sectionTitle)}</p>");
             AppendJsonSection(sb, element);
         }
@@ -346,6 +377,64 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
             "certifications" => isUk ? "СЕРТИФІКАТИ" : "CERTIFICATIONS",
             _ => key.Trim().ToUpperInvariant()
         };
+
+    private static string NormalizeSectionKey(string key) =>
+        key.Trim().ToLowerInvariant() switch
+        {
+            "personal" or "basics" or "personalinfo" => "personalInfo",
+            "about" or "objective" or "profile" => "summary",
+            "work" or "workexperience" or "employment" => "experience",
+            "studies" or "schooling" => "education",
+            "certificates" or "courses" => "certifications",
+            "additional" or "additionalinformation" => "additionalInfo",
+            _ => key.Trim()
+        };
+
+    private static bool TryGetSectionElement(
+        IReadOnlyDictionary<string, JsonElement> sections,
+        string normalizedKey,
+        out JsonElement element)
+    {
+        if (normalizedKey == "summary" && TryGetPersonalSummary(sections, out element))
+            return true;
+
+        foreach (var pair in sections)
+        {
+            if (string.Equals(NormalizeSectionKey(pair.Key), normalizedKey, StringComparison.OrdinalIgnoreCase))
+            {
+                element = pair.Value;
+                return true;
+            }
+        }
+
+        element = default;
+        return false;
+    }
+
+    private static bool TryGetPersonalSummary(
+        IReadOnlyDictionary<string, JsonElement> sections,
+        out JsonElement summary)
+    {
+        foreach (var pair in sections)
+        {
+            if (NormalizeSectionKey(pair.Key) != "personalInfo" || pair.Value.ValueKind != JsonValueKind.Object)
+                continue;
+
+            foreach (var property in pair.Value.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "summary", StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(property.Value.GetString()))
+                {
+                    summary = property.Value.Clone();
+                    return true;
+                }
+            }
+        }
+
+        summary = default;
+        return false;
+    }
 
     private static void AppendJsonSection(StringBuilder sb, JsonElement element)
     {

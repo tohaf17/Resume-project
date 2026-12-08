@@ -52,6 +52,24 @@ public class TelegramBotWorker : BackgroundService
             AllowedUpdates = [UpdateType.Message]
         };
 
+        try
+        {
+            await _botClient.SetMyCommands(
+                [
+                    new BotCommand { Command = "start", Description = "Отримати код входу" },
+                    new BotCommand { Command = "admin", Description = "Вхід адміністратора за кодом" }
+                ],
+                cancellationToken: stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Не вдалося зареєструвати меню команд Telegram-бота.");
+        }
+
         _botClient.StartReceiving(
             updateHandler: HandleUpdateAsync,
             errorHandler: HandleErrorAsync,
@@ -102,7 +120,7 @@ public class TelegramBotWorker : BackgroundService
         if (string.IsNullOrWhiteSpace(text))
             return;
 
-        var trimmed = text.Trim();
+        var trimmed = NormalizeCommandText(text);
 
         if (trimmed.Equals("/admin", StringComparison.OrdinalIgnoreCase))
         {
@@ -186,5 +204,19 @@ public class TelegramBotWorker : BackgroundService
     {
         _logger.LogError(exception, "Помилка під час роботи Telegram-бота.");
         return Task.CompletedTask;
+    }
+
+    private static string NormalizeCommandText(string text)
+    {
+        var trimmed = text.Trim();
+        var separatorIndex = trimmed.IndexOf(' ');
+        var command = separatorIndex >= 0 ? trimmed[..separatorIndex] : trimmed;
+        var arguments = separatorIndex >= 0 ? trimmed[(separatorIndex + 1)..].Trim() : string.Empty;
+
+        var mentionIndex = command.IndexOf('@');
+        if (mentionIndex >= 0)
+            command = command[..mentionIndex];
+
+        return string.IsNullOrWhiteSpace(arguments) ? command : $"{command} {arguments}";
     }
 }

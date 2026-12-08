@@ -58,6 +58,22 @@ public class TelegramBotWorkerTests
             Times.Once);
     }
 
+    [Fact]
+    public async Task HandleMessageAsync_WhenStartCommandContainsBotMention_StillIssuesOtp()
+    {
+        var requestId = Guid.NewGuid();
+        const long chatId = 123456789L;
+        _authServiceMock
+            .Setup(s => s.IssueCodeAsync(requestId, "ivan_dev", chatId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("482913");
+
+        await _worker.HandleMessageAsync(chatId, $"/start@test_bot {requestId}", "ivan_dev");
+
+        _authServiceMock.Verify(
+            s => s.IssueCodeAsync(requestId, "ivan_dev", chatId, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     // TC-002 / TC-003: Bot /start {requestId} when request is expired or missing sends invalid/expired notice.
     [Fact]
     public async Task HandleMessageAsync_WhenIssueCodeReturnsNull_SendsExpiredOrInvalidMessage()
