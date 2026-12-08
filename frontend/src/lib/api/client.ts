@@ -1,9 +1,15 @@
 import { useAuthStore } from '@/features/auth/authStore';
 import { ApiError, type ProblemDetailsError, type RefreshTokenResponse } from './types';
 
-export const API_BASE_URL = (
-    process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5210'
-).replace(/\/$/, '');
+const RAW_SERVER_API_URL =
+    (typeof window === 'undefined' ? process.env.BACKEND_URL : undefined) ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5210';
+
+export const SERVER_API_BASE_URL = RAW_SERVER_API_URL.trim().replace(/\/$/, '');
+
+export const API_BASE_URL =
+    typeof window === 'undefined' ? SERVER_API_BASE_URL : '';
 
 let refreshInFlight: Promise<string | null> | null = null;
 

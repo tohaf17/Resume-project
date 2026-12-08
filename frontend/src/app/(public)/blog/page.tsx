@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Button, EmptyState } from '@/components/UI';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: 'Блог та поради з працевлаштування — Resume Builder',

@@ -11,7 +11,7 @@ import {
 } from '@/components/UI';
 import { publicServerApi, resolveTemplatePreviewUrl } from '@/lib/api/publicApi';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: 'Resume Builder — Створіть професійне резюме онлайн',

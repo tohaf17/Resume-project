@@ -8,12 +8,10 @@ import type {
     TemplateSummaryResponse,
 } from './types';
 
-const PUBLIC_REVALIDATE_SECONDS = 300;
-
 async function fetchPublicServer<T>(path: string): Promise<T | null> {
     try {
         const res = await fetch(`${API_BASE_URL}${path}`, {
-            next: { revalidate: PUBLIC_REVALIDATE_SECONDS },
+            cache: 'no-store',
         });
         if (!res.ok) return null;
         return (await res.json()) as T;
@@ -63,7 +61,11 @@ export function resolveTemplatePreviewUrl(rawUrl: string | null | undefined): st
         return rawUrl;
     }
     const normalized = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
-    if (normalized.startsWith('/images/templates/') || normalized.startsWith('/templates/')) {
+    if (
+        normalized.startsWith('/images/templates/') ||
+        normalized.startsWith('/templates/') ||
+        normalized.startsWith('/api/')
+    ) {
         return normalized;
     }
     return `${API_BASE_URL}${normalized}`;

@@ -39,6 +39,8 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
     const isInitialized = useAuthStore((s) => s.isInitialized);
     const hydrateFromSessionStorage = useAuthStore((s) => s.hydrateFromSessionStorage);
 
+    const [templates, setTemplates] = useState<TemplateSummaryResponse[]>(initialTemplates);
+    const [loadingTemplates, setLoadingTemplates] = useState(initialTemplates.length === 0);
     const [hasPro, setHasPro] = useState(false);
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
     const [accessFilter, setAccessFilter] = useState<AccessFilter>('all');
@@ -85,18 +87,49 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
         };
     }, [isInitialized, isAuthenticated]);
 
+    useEffect(() => {
+        if (initialTemplates.length > 0) {
+            setTemplates(initialTemplates);
+            setLoadingTemplates(false);
+            return;
+        }
+
+        let cancelled = false;
+        setLoadingTemplates(true);
+
+        publicClientApi
+            .getTemplates()
+            .then((items) => {
+                if (!cancelled && Array.isArray(items)) {
+                    setTemplates(items);
+                }
+            })
+            .catch(() => {
+                // Залишаємо порожній стан, якщо API недоступний
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setLoadingTemplates(false);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [initialTemplates]);
+
     const categories = useMemo(() => {
         const unique = Array.from(
-            new Set(initialTemplates.map((t) => t.category).filter(Boolean))
+            new Set(templates.map((t) => t.category).filter(Boolean))
         );
         return [
             { value: 'all', label: 'Усі категорії' },
             ...unique.map((c) => ({ value: c, label: c })),
         ];
-    }, [initialTemplates]);
+    }, [templates]);
 
     const filteredTemplates = useMemo(() => {
-        return initialTemplates.filter((tpl) => {
+        return templates.filter((tpl) => {
             if (categoryFilter !== 'all' && tpl.category !== categoryFilter) {
                 return false;
             }
@@ -114,7 +147,7 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
             }
             return true;
         });
-    }, [initialTemplates, categoryFilter, accessFilter, searchQuery]);
+    }, [templates, categoryFilter, accessFilter, searchQuery]);
 
     const handleUseTemplate = async (template: TemplateSummaryResponse) => {
         if (creatingTemplateId) return;
@@ -189,7 +222,12 @@ export function TemplateCatalog({ initialTemplates }: TemplateCatalogProps) {
             </div>
 
             {/* Results grid */}
-            {filteredTemplates.length === 0 ? (
+            {loadingTemplates ? (
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="h-96 animate-pulse rounded-xl border border-border bg-surface-muted/40" />
+                    <div className="h-96 animate-pulse rounded-xl border border-border bg-surface-muted/40" />
+                </div>
+            ) : filteredTemplates.length === 0 ? (
                 <EmptyState
                     title="Шаблонів за вашим запитом не знайдено"
                     description="Спробуйте скинути фільтри категорії або змінити пошуковий запит."
