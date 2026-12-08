@@ -1,4 +1,5 @@
 using ResumeMaker.Infrastructure.Persistence;
+using Npgsql;
 using Xunit;
 
 namespace ResumeMaker.Tests.Unit;
@@ -26,5 +27,27 @@ public sealed class ConnectionStringNormalizerTests
             "Host=localhost;Port=5432;Database=ResumeMakerDb;Username=postgres;Password=postgres";
 
         Assert.Equal(connectionString, ConnectionStringNormalizer.Normalize(connectionString));
+    }
+
+    [Fact]
+    public void Normalize_EscapesSpecialCharactersInMalformedAdoNetPassword()
+    {
+        var result = ConnectionStringNormalizer.Normalize(
+            "Host=localhost; Database=resumedb; Username=owner; Password=pass;word; SSL Mode=VerifyFull; Channel Binding=Require;");
+
+        var parsed = new NpgsqlConnectionStringBuilder(result);
+
+        Assert.Equal("pass;word", parsed.Password);
+        Assert.Equal("VerifyFull", parsed.SslMode.ToString());
+    }
+
+    [Fact]
+    public void Normalize_RemovesOuterQuotesFromConnectionString()
+    {
+        var result = ConnectionStringNormalizer.Normalize(
+            "\"Host=localhost;Database=resumedb;Username=owner;Password=secret;SSL Mode=Require;\"");
+
+        Assert.Contains("Host=localhost", result);
+        Assert.Contains("Password=secret", result);
     }
 }

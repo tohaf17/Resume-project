@@ -81,41 +81,49 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$RAW_NEON_DATABASE_URL"
-          if [[ "$RAW_NEON_DATABASE_URL" == postgresql://* || "$RAW_NEON_DATABASE_URL" == postgres://* ]]; then
-            export RAW_NEON_DATABASE_URL
-            NEON_DATABASE_URL="$(python3 - <<'PY'
+          export RAW_NEON_DATABASE_URL
+          NEON_DATABASE_URL="$(python3 - <<'PY'
           import os
+          import re
           from urllib.parse import parse_qs, unquote, urlparse
 
-          raw = os.environ["RAW_NEON_DATABASE_URL"].strip()
-          parsed = urlparse(raw)
-          if parsed.scheme not in {"postgresql", "postgres"} or not parsed.hostname:
-              raise SystemExit("Unsupported PostgreSQL URL in Secret Manager")
-
-          user_info = parsed.username or ""
-          password = parsed.password or ""
-          query = parse_qs(parsed.query)
-
           def escape(value):
-              value = unquote(value)
+              value = value.strip()
               if any(character in value for character in ";{}"):
                   return "{" + value.replace("}", "}}") + "}"
               return value
 
-          pairs = [
-              ("Host", parsed.hostname),
-              ("Port", str(parsed.port or 5432)),
-              ("Database", parsed.path.lstrip("/")),
-              ("Username", user_info),
-              ("Password", password),
-              ("SSL Mode", "Require"),
-          ]
+          raw = os.environ["RAW_NEON_DATABASE_URL"].strip().strip('"').strip("'")
+          if raw.startswith(("postgresql://", "postgres://")):
+              parsed = urlparse(raw)
+              if not parsed.hostname:
+                  raise SystemExit("Invalid PostgreSQL URL in Secret Manager")
+              pairs = [
+                  ("Host", parsed.hostname),
+                  ("Port", str(parsed.port or 5432)),
+                  ("Database", unquote(parsed.path.lstrip("/"))),
+                  ("Username", unquote(parsed.username or "")),
+                  ("Password", unquote(parsed.password or "")),
+                  ("SSL Mode", "Require"),
+              ]
+          else:
+              match = re.match(
+                  r"Host\s*=\s*(?P<host>.*?);\s*Database\s*=\s*(?P<database>.*?);\s*Username\s*=\s*(?P<username>.*?);\s*Password\s*=(?P<password>.*?);\s*SSL Mode\s*=\s*(?P<ssl>.*?);(?:\s*Channel Binding\s*=\s*(?P<channel>.*?);?)?\s*$",
+                  raw,
+                  re.IGNORECASE | re.DOTALL,
+              )
+              if not match:
+                  raise SystemExit("Unsupported Neon connection string format")
+              pairs = [
+                  ("Host", match.group("host")),
+                  ("Database", match.group("database")),
+                  ("Username", match.group("username")),
+                  ("Password", match.group("password")),
+                  ("SSL Mode", match.group("ssl")),
+              ]
           print(";".join(f"{key}={escape(value)}" for key, value in pairs if value))
           PY
           )"
-          else
-            NEON_DATABASE_URL="$RAW_NEON_DATABASE_URL"
-          fi
           echo "::add-mask::$NEON_DATABASE_URL"
           ./artifacts/efbundle --connection "$NEON_DATABASE_URL"
 
