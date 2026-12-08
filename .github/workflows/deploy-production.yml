@@ -147,7 +147,7 @@ jobs:
           region: ${{ vars.GCP_REGION }}
           image: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-backend:${{ env.SOURCE_SHA }}
           flags: >-
-            --port=8080 --min=0 --max=1
+            --allow-unauthenticated --port=8080 --min=0 --max=1
             --service-account=${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
             --update-env-vars=Database__ApplyMigrationsOnStartup=false
             --set-secrets=ConnectionStrings__DefaultConnection=${{ vars.NEON_DATABASE_SECRET_NAME }}:latest
@@ -172,7 +172,7 @@ jobs:
           region: ${{ vars.GCP_REGION }}
           image: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REGISTRY }}/resume-frontend:${{ env.SOURCE_SHA }}
           flags: >-
-            --port=8080 --min=0 --max=1
+            --allow-unauthenticated --port=8080 --min=0 --max=1
             --update-env-vars=BACKEND_URL=${{ steps.backend-url.outputs.url }}
       - name: Sync frontend URL to backend when configured
         if: vars.GCP_FRONTEND_SERVICE != ''
