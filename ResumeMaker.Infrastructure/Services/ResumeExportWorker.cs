@@ -85,6 +85,7 @@ public sealed class ResumeExportWorker(
         var generators = scope.ServiceProvider.GetServices<IResumeDocumentGenerator>();
 
         var job = await dbContext.ExportJobs
+            .AsNoTracking()
             .FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
 
         if (job is null ||

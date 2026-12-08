@@ -147,10 +147,23 @@ public sealed class PaymentService(
         if (!ValidateSignature(rawBody, signature))
             return false;
 
-        using var document = JsonDocument.Parse(rawBody);
-        var root = document.RootElement;
-        var eventId = root.GetProperty("id").GetString();
-        var eventType = root.GetProperty("type").GetString();
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(rawBody);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        using var parsedDocument = document;
+        var root = parsedDocument.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            return false;
+
+        var eventId = root.TryGetProperty("id", out var eventIdElement) ? eventIdElement.GetString() : null;
+        var eventType = root.TryGetProperty("type", out var eventTypeElement) ? eventTypeElement.GetString() : null;
         if (string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(eventType))
             return false;
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
