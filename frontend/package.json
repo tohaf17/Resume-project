@@ -45,5 +45,8 @@
     "typescript": "^5",
     "vite": "latest",
     "vitest": "^4"
+  },
+  "overrides": {
+    "postcss": ">=8.5.23"
   }
 }

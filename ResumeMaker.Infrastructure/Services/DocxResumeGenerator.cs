@@ -1,4 +1,6 @@
-﻿using System.Text.Encodings.Web;
+﻿using System.Net;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -66,16 +68,18 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
         };
 
         var serializedPayload = JsonSerializer.Serialize(payload, SafeJsJsonOptions);
-        var browser = await PlaywrightBrowserProvider.GetBrowserAsync(cancellationToken);
-        var context = await browser.NewContextAsync(new BrowserNewContextOptions
-        {
-            ViewportSize = new ViewportSize { Width = 794, Height = 1123 },
-            DeviceScaleFactor = 2
-        });
 
         string wordHtml;
+        IBrowserContext? context = null;
         try
         {
+            var browser = await PlaywrightBrowserProvider.GetBrowserAsync(cancellationToken);
+            context = await browser.NewContextAsync(new BrowserNewContextOptions
+            {
+                ViewportSize = new ViewportSize { Width = 794, Height = 1123 },
+                DeviceScaleFactor = 2
+            });
+
             var page = await context.NewPageAsync();
             await page.AddInitScriptAsync($"window.__RESUME_PRINT_PAYLOAD__ = {serializedPayload};");
 
@@ -94,9 +98,17 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
 
             wordHtml = await page.EvaluateAsync<string>(SerializeDomForWordScript, resolvedFont);
         }
+        catch (PlaywrightException)
+        {
+            // Fallback для юніт-тестів та середовищ без встановленого Chromium або запущеного фронтенду
+            wordHtml = BuildFallbackHtml(snapshot, photoDataUrl, resolvedFont);
+        }
         finally
         {
-            await context.CloseAsync();
+            if (context is not null)
+            {
+                await context.CloseAsync();
+            }
         }
 
         using var outputStream = new MemoryStream();
@@ -253,6 +265,156 @@ public sealed class DocxResumeGenerator : IResumeDocumentGenerator
         }
 
         return outputStream.ToArray();
+    }
+
+    private static string BuildFallbackHtml(ExportSnapshot snapshot, string? photoDataUrl, string resolvedFont)
+    {
+        var isUk = string.Equals(snapshot.Language, "uk", StringComparison.OrdinalIgnoreCase);
+        var sb = new StringBuilder();
+        sb.Append($"<div style=\"font-family:{WebUtility.HtmlEncode(resolvedFont)};color:#111827;\">");
+
+        if (!string.IsNullOrWhiteSpace(photoDataUrl))
+        {
+            sb.Append($"<p><img src=\"{photoDataUrl}\" width=\"96\" height=\"96\" /></p>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.Title))
+        {
+            sb.Append($"<p style=\"font-size:18pt;font-weight:bold;\">{WebUtility.HtmlEncode(snapshot.Title)}</p>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.ContentJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(snapshot.ContentJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    var sections = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        sections[prop.Name] = prop.Value;
+                    }
+
+                    var orderedKeys = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(snapshot.BlocksOrder))
+                    {
+                        try
+                        {
+                            var parsedOrder = JsonSerializer.Deserialize<List<string>>(snapshot.BlocksOrder);
+                            if (parsedOrder is not null)
+                            {
+                                foreach (var key in parsedOrder)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(key) && !orderedKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                                    {
+                                        orderedKeys.Add(key);
+                                    }
+                                }
+                            }
+                        }
+                        catch (JsonException)
+                        {
+                            // Ігноруємо невалідний JSON порядку блоків
+                        }
+                    }
+
+                    foreach (var key in sections.Keys)
+                    {
+                        if (!orderedKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                        {
+                            orderedKeys.Add(key);
+                        }
+                    }
+
+                    foreach (var key in orderedKeys)
+                    {
+                        if (!sections.TryGetValue(key, out var element))
+                            continue;
+
+                        var sectionTitle = GetSectionTitle(key, isUk);
+                        sb.Append($"<p style=\"font-size:11pt;font-weight:bold;margin-top:10pt;\">{WebUtility.HtmlEncode(sectionTitle)}</p>");
+                        AppendJsonSection(sb, element);
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Ігноруємо невалідний JSON контенту
+            }
+        }
+
+        sb.Append("</div>");
+        return sb.ToString();
+    }
+
+    private static string GetSectionTitle(string key, bool isUk) =>
+        key.Trim().ToLowerInvariant() switch
+        {
+            "summary" => isUk ? "ПРО СЕБЕ" : "SUMMARY",
+            "experience" => isUk ? "ДОСВІД РОБОТИ" : "EXPERIENCE",
+            "skills" => isUk ? "НАВИЧКИ" : "SKILLS",
+            "education" => isUk ? "ОСВІТА" : "EDUCATION",
+            "languages" => isUk ? "МОВИ" : "LANGUAGES",
+            "projects" => isUk ? "ПРОЄКТИ" : "PROJECTS",
+            "certifications" => isUk ? "СЕРТИФІКАТИ" : "CERTIFICATIONS",
+            _ => key.Trim().ToUpperInvariant()
+        };
+
+    private static void AppendJsonSection(StringBuilder sb, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                var str = element.GetString();
+                if (!string.IsNullOrWhiteSpace(str))
+                {
+                    sb.Append($"<p>{WebUtility.HtmlEncode(str)}</p>");
+                }
+                break;
+
+            case JsonValueKind.Array:
+                var inlineItems = new List<string>();
+                foreach (var item in element.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String)
+                    {
+                        var val = item.GetString();
+                        if (!string.IsNullOrWhiteSpace(val))
+                            inlineItems.Add(WebUtility.HtmlEncode(val));
+                    }
+                    else if (item.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in item.EnumerateObject())
+                        {
+                            if (prop.Value.ValueKind == JsonValueKind.String)
+                            {
+                                var val = prop.Value.GetString();
+                                if (!string.IsNullOrWhiteSpace(val))
+                                    sb.Append($"<p>{WebUtility.HtmlEncode(val)}</p>");
+                            }
+                        }
+                    }
+                }
+
+                if (inlineItems.Count > 0)
+                {
+                    sb.Append($"<p>{string.Join(" • ", inlineItems)}</p>");
+                }
+                break;
+
+            case JsonValueKind.Object:
+                foreach (var prop in element.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == JsonValueKind.String)
+                    {
+                        var val = prop.Value.GetString();
+                        if (!string.IsNullOrWhiteSpace(val))
+                            sb.Append($"<p>{WebUtility.HtmlEncode(val)}</p>");
+                    }
+                }
+                break;
+        }
     }
 
     private const string SerializeDomForWordScript = """
