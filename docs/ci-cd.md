@@ -13,9 +13,7 @@ The workflows in `.github/workflows` implement the Epic 13 quality and release f
 
 ## Required GitHub configuration
 
-This project uses one GitHub Environment named `production`. Add this secret to it:
-
-- `NEON_DATABASE_URL`
+This project uses one GitHub Environment named `production`. The Neon connection string is read from Google Secret Manager during the migration job, so it is not duplicated in GitHub Secrets.
 
 Add these environment variables:
 
