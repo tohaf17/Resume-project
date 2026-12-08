@@ -16,7 +16,7 @@ export function useAutosaveAndExport() {
     const mode = useResumeEditorStore((s) => s.mode);
     const isDirty = useResumeEditorStore((s) => s.isDirty);
     const revision = useResumeEditorStore((s) => s.revision);
-    const setSaveStatus = useResumeEditorStore((s) => s.setSaveStatus);
+    // const setSaveStatus = useResumeEditorStore((s) => s.setSaveStatus);
 
     const inFlightRef = useRef<Promise<boolean> | null>(null);
 
