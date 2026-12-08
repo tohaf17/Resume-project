@@ -37,3 +37,5 @@ europe-west1-docker.pkg.dev/my-project/resume-images
 The Cloud Run runtime service account must also be allowed to pull images from this Artifact Registry repository and access the required Secret Manager secrets and Cloud Storage bucket.
 
 The workflows combine `GCP_REGION`, `GCP_PROJECT_ID` and `GCP_ARTIFACT_REGISTRY` into the full image prefix and configure Docker authentication for the regional Artifact Registry host automatically. After deployment, the production workflow resolves the backend URL with `gcloud run services describe` and checks `/health/live` and `/health/ready`; no health URL variable is required.
+
+The Neon secret may be stored either as the URI copied from Neon (`postgresql://...`) or as an ADO.NET/Npgsql connection string (`Host=...;Port=...`). The migration workflow and backend normalize the URI form automatically.

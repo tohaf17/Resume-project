@@ -73,12 +73,48 @@ jobs:
             --startup-project "Resume Maker.API/ResumeMaker.API.csproj" \
             --configuration Release --self-contained -r linux-x64 \
             --output ./artifacts/efbundle
-          NEON_DATABASE_URL="$(gcloud secrets versions access latest \
+          RAW_NEON_DATABASE_URL="$(gcloud secrets versions access latest \
             --secret="${{ vars.NEON_DATABASE_SECRET_NAME }}" \
             --project="${{ vars.GCP_PROJECT_ID }}")"
-          if [[ -z "$NEON_DATABASE_URL" ]]; then
+          if [[ -z "$RAW_NEON_DATABASE_URL" ]]; then
             echo "The Neon connection string secret is empty."
             exit 1
+          fi
+          echo "::add-mask::$RAW_NEON_DATABASE_URL"
+          if [[ "$RAW_NEON_DATABASE_URL" == postgresql://* || "$RAW_NEON_DATABASE_URL" == postgres://* ]]; then
+            export RAW_NEON_DATABASE_URL
+            NEON_DATABASE_URL="$(python3 - <<'PY'
+          import os
+          from urllib.parse import parse_qs, unquote, urlparse
+
+          raw = os.environ["RAW_NEON_DATABASE_URL"].strip()
+          parsed = urlparse(raw)
+          if parsed.scheme not in {"postgresql", "postgres"} or not parsed.hostname:
+              raise SystemExit("Unsupported PostgreSQL URL in Secret Manager")
+
+          user_info = parsed.username or ""
+          password = parsed.password or ""
+          query = parse_qs(parsed.query)
+
+          def escape(value):
+              value = unquote(value)
+              if any(character in value for character in ";{}"):
+                  return "{" + value.replace("}", "}}") + "}"
+              return value
+
+          pairs = [
+              ("Host", parsed.hostname),
+              ("Port", str(parsed.port or 5432)),
+              ("Database", parsed.path.lstrip("/")),
+              ("Username", user_info),
+              ("Password", password),
+              ("SSL Mode", "Require"),
+          ]
+          print(";".join(f"{key}={escape(value)}" for key, value in pairs if value))
+          PY
+          )"
+          else
+            NEON_DATABASE_URL="$RAW_NEON_DATABASE_URL"
           fi
           echo "::add-mask::$NEON_DATABASE_URL"
           ./artifacts/efbundle --connection "$NEON_DATABASE_URL"
